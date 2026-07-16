@@ -1,4 +1,4 @@
-import { TodayRitual } from "@/features/ritual/today-ritual";
+import { DayPage } from "@/features/diary-day/day-page";
 
 export default async function TodayPage({
   searchParams,
@@ -6,5 +6,5 @@ export default async function TodayPage({
   searchParams: Promise<{ entry?: string }>;
 }) {
   const { entry } = await searchParams;
-  return <TodayRitual entryId={entry} />;
+  return <DayPage entryId={entry} />;
 }
