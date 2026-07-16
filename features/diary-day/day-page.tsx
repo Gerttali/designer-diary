@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -43,6 +43,17 @@ function createTopic(entryId: string, sortOrder: number): Topic {
   };
 }
 
+function todayDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function pickTodaysEntry(entries: Entry[]): Entry | undefined {
+  const today = todayDate();
+  return entries
+    .filter((item) => item.entryDate === today)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+}
+
 export function DayPage({ entryId }: { entryId?: string }) {
   const repositories = useRepositories();
   const [entry, setEntry] = useState(createEntry);
@@ -55,14 +66,36 @@ export function DayPage({ entryId }: { entryId?: string }) {
   const [entryDirty, setEntryDirty] = useState(false);
   const [dirtyTopicIds, setDirtyTopicIds] = useState<Set<string>>(new Set());
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const editVersionRef = useRef(0);
+  const entryIdRef = useRef(entry.id);
+  entryIdRef.current = entry.id;
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      repositories.projects.list(),
-      entryId ? repositories.entries.get(entryId) : Promise.resolve(undefined),
-      entryId ? repositories.topics.listByEntry(entryId) : Promise.resolve([]),
-    ]).then(async ([availableProjects, existingEntry, existingTopics]) => {
+    void (async () => {
+      // Next.js syncs history.replaceState into searchParams. When the URL catches
+      // up to the in-memory entry, skip re-hydration so unsaved topics are not wiped.
+      if (entryId && entryId === entryIdRef.current) {
+        setLoaded(true);
+        return;
+      }
+
+      const availableProjects = await repositories.projects.list();
+      let existingEntry: Entry | undefined;
+      let existingTopics: Topic[] = [];
+
+      if (entryId) {
+        existingEntry = await repositories.entries.get(entryId);
+        existingTopics = await repositories.topics.listByEntry(entryId);
+      } else {
+        const todaysEntry = pickTodaysEntry(await repositories.entries.listAll());
+        if (todaysEntry) {
+          existingEntry = todaysEntry;
+          existingTopics = await repositories.topics.listByEntry(todaysEntry.id);
+          window.history.replaceState(null, "", `/today?entry=${todaysEntry.id}`);
+        }
+      }
+
       const screenshotEntries = await Promise.all(
         existingTopics.map(
           async (topic) =>
@@ -71,11 +104,14 @@ export function DayPage({ entryId }: { entryId?: string }) {
       );
       if (!active) return;
       setProjects(availableProjects);
-      if (existingEntry) setEntry(existingEntry);
+      if (existingEntry) {
+        entryIdRef.current = existingEntry.id;
+        setEntry(existingEntry);
+      }
       setTopics(existingTopics);
       setScreenshotsByTopic(Object.fromEntries(screenshotEntries));
       setLoaded(true);
-    });
+    })();
     return () => {
       active = false;
     };
@@ -84,16 +120,25 @@ export function DayPage({ entryId }: { entryId?: string }) {
   useEffect(() => {
     if (!loaded || (!entryDirty && dirtyTopicIds.size === 0)) return;
     const timeout = window.setTimeout(() => {
+      const generationAtSave = editVersionRef.current;
+      const dirtyIdsSnapshot = new Set(dirtyTopicIds);
+      const shouldSaveEntry = entryDirty;
+      const entrySnapshot = entry;
+      const topicsSnapshot = topics;
       const now = new Date().toISOString();
-      const savableTopics = topics.filter(
-        (topic) => dirtyTopicIds.has(topic.id) && hasSavableContent(topic),
+      const savableTopics = topicsSnapshot.filter(
+        (topic) => dirtyIdsSnapshot.has(topic.id) && hasSavableContent(topic),
       );
       const writes: Promise<unknown>[] = [];
 
-      if (entryDirty) {
-        const updatedEntry = { ...entry, updatedAt: now };
+      if (shouldSaveEntry) {
+        const updatedEntry = { ...entrySnapshot, updatedAt: now };
         writes.push(
-          repositories.entries.save(updatedEntry).then(() => setEntry(updatedEntry)),
+          repositories.entries.save(updatedEntry).then(() => {
+            if (editVersionRef.current === generationAtSave) {
+              setEntry(updatedEntry);
+            }
+          }),
         );
       }
       writes.push(
@@ -107,7 +152,19 @@ export function DayPage({ entryId }: { entryId?: string }) {
           // Keep the URL in sync without remounting (router.replace would remount
           // via the App Router and wipe in-progress topic edits mid-save).
           if (!entryId) {
-            window.history.replaceState(null, "", `/today?entry=${entry.id}`);
+            window.history.replaceState(null, "", `/today?entry=${entrySnapshot.id}`);
+          }
+          if (editVersionRef.current !== generationAtSave) {
+            // Newer edits arrived mid-flight (or a newer save already cleared dirty).
+            // Re-mark the snapshot dirty so a follow-up save writes the latest state.
+            setEntryDirty(true);
+            setDirtyTopicIds((current) => {
+              const next = new Set(current);
+              for (const id of dirtyIdsSnapshot) next.add(id);
+              return next;
+            });
+            setSaveState("saving");
+            return;
           }
           setEntryDirty(false);
           setDirtyTopicIds(new Set());
@@ -119,10 +176,15 @@ export function DayPage({ entryId }: { entryId?: string }) {
     return () => window.clearTimeout(timeout);
   }, [dirtyTopicIds, entry, entryDirty, entryId, loaded, repositories, topics]);
 
+  function markEdited() {
+    editVersionRef.current += 1;
+    setSaveState("saving");
+  }
+
   function updateEntry<K extends keyof Entry>(field: K, value: Entry[K]) {
     setEntry((current) => ({ ...current, [field]: value }));
     setEntryDirty(true);
-    setSaveState("saving");
+    markEdited();
   }
 
   function addTopic() {
@@ -137,7 +199,26 @@ export function DayPage({ entryId }: { entryId?: string }) {
     );
     setDirtyTopicIds((current) => new Set(current).add(topicId));
     setEntryDirty(true);
-    setSaveState("saving");
+    markEdited();
+  }
+
+  function moveTopic(topicId: string, direction: "up" | "down") {
+    const index = topics.findIndex((topic) => topic.id === topicId);
+    const target = direction === "up" ? index - 1 : index + 1;
+    if (index < 0 || target < 0 || target >= topics.length) return;
+
+    const reordered = [...topics];
+    [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+    const updated = reordered.map((topic, sortOrder) => ({ ...topic, sortOrder }));
+    setTopics(updated);
+    setDirtyTopicIds((current) => {
+      const next = new Set(current);
+      next.add(updated[index].id);
+      next.add(updated[target].id);
+      return next;
+    });
+    setEntryDirty(true);
+    markEdited();
   }
 
   async function removeTopic(topicId: string) {
@@ -160,7 +241,19 @@ export function DayPage({ entryId }: { entryId?: string }) {
       sortOrder: screenshotsByTopic[topicId]?.length ?? 0,
       createdAt: new Date().toISOString(),
     };
+    const topic = topics.find((item) => item.id === topicId);
+    const now = new Date().toISOString();
+    const updatedEntry = { ...entry, updatedAt: now };
     await repositories.screenshots.save(evidence);
+    // Persist entry + topic immediately so a blank topic with screenshots is not orphaned.
+    await repositories.entries.save(updatedEntry);
+    if (topic) {
+      await repositories.topics.save({ ...topic, updatedAt: now });
+    }
+    setEntry(updatedEntry);
+    if (!entryId) {
+      window.history.replaceState(null, "", `/today?entry=${updatedEntry.id}`);
+    }
     setScreenshotsByTopic((current) => ({
       ...current,
       [topicId]: [...(current[topicId] ?? []), evidence],
@@ -200,6 +293,7 @@ export function DayPage({ entryId }: { entryId?: string }) {
         const list = (current[topicId] ?? [])
           .filter((screenshot) => screenshot.id !== id)
           .map((screenshot, sortOrder) => ({ ...screenshot, sortOrder }));
+        void Promise.all(list.map(repositories.screenshots.save));
         return { ...current, [topicId]: list };
       });
     });
@@ -257,12 +351,14 @@ export function DayPage({ entryId }: { entryId?: string }) {
               key={topic.id}
               onAddScreenshot={(file) => addScreenshot(topic.id, file)}
               onCaptionScreenshot={(id, caption) => captionScreenshot(topic.id, id, caption)}
+              onMove={(direction) => moveTopic(topic.id, direction)}
               onMoveScreenshot={(id, direction) => moveScreenshot(topic.id, id, direction)}
               onRemove={() => void removeTopic(topic.id)}
               onRemoveScreenshot={(id) => removeScreenshot(topic.id, id)}
               onUpdate={(field, value) => updateTopic(topic.id, field, value)}
               screenshots={screenshotsByTopic[topic.id] ?? []}
               topic={topic}
+              topicCount={topics.length}
             />
           ))}
         </div>

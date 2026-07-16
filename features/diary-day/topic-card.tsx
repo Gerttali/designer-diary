@@ -12,22 +12,26 @@ export function TopicCard({
   index,
   onAddScreenshot,
   onCaptionScreenshot,
+  onMove,
   onMoveScreenshot,
   onRemove,
   onRemoveScreenshot,
   onUpdate,
   screenshots,
   topic,
+  topicCount,
 }: {
   index: number;
   onAddScreenshot(file: File): Promise<void>;
   onCaptionScreenshot(id: string, caption: string): void;
+  onMove(direction: "up" | "down"): void;
   onMoveScreenshot(id: string, direction: "up" | "down"): void;
   onRemove(): void;
   onRemoveScreenshot(id: string): void;
   onUpdate: UpdateTopic;
   screenshots: DiaryScreenshot[];
   topic: Topic;
+  topicCount: number;
 }) {
   function removeTopic() {
     if (
@@ -52,14 +56,34 @@ export function TopicCard({
             value={topic.title}
           />
         </Field>
-        <Button
-          aria-label={`Remove topic ${index + 1}`}
-          onClick={removeTopic}
-          type="button"
-          variant="danger"
-        >
-          Remove
-        </Button>
+        <div className="button-row">
+          <Button
+            aria-label="Move topic up"
+            disabled={index === 0}
+            onClick={() => onMove("up")}
+            type="button"
+            variant="secondary"
+          >
+            ↑
+          </Button>
+          <Button
+            aria-label="Move topic down"
+            disabled={index === topicCount - 1}
+            onClick={() => onMove("down")}
+            type="button"
+            variant="secondary"
+          >
+            ↓
+          </Button>
+          <Button
+            aria-label={`Remove topic ${index + 1}`}
+            onClick={removeTopic}
+            type="button"
+            variant="danger"
+          >
+            Remove
+          </Button>
+        </div>
       </div>
       <Field id={`topic-problem-${topic.id}`} label="What problem was I solving?" optional>
         <textarea

@@ -31,8 +31,8 @@ test("creates a durable diary day from several topics", async ({ page }) => {
   await page.getByRole("button", { name: "Add topic" }).click();
   await page.getByLabel("Topic 2 title").fill("4K scaling");
 
-  await expect(page.getByText("Saving…")).toBeVisible();
-  await expect(page.getByText("Saved locally")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Saving…");
+  await expect(page.getByRole("status")).toHaveText("Saved locally");
   await expect(page).toHaveURL(/\/today\?entry=/);
   await page.reload();
   await expect(page.getByLabel("Topic 1 title")).toHaveValue("Group sidebar cleanup");
