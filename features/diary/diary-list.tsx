@@ -5,15 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { DiaryScreenshot, Entry, Project } from "@/domain/models";
-import { toProofOfProgress } from "@/domain/proof-of-progress";
-import { ProofCard } from "@/features/ritual/proof-card";
+import type { Entry, Project, Topic } from "@/domain/models";
 import { useRepositories } from "@/lib/storage/repository-context";
 
 interface DiaryItem {
   entry: Entry;
   project: Project;
-  screenshots: DiaryScreenshot[];
+  topics: Topic[];
 }
 
 export function DiaryList() {
@@ -36,7 +34,7 @@ export function DiaryList() {
       sortedEntries.map(async (entry) => ({
         entry,
         project: projectsById.get(entry.projectId),
-        screenshots: await repositories.screenshots.listByEntry(entry.id),
+        topics: await repositories.topics.listByEntry(entry.id),
       })),
     );
 
@@ -66,7 +64,7 @@ export function DiaryList() {
   async function removeEntry(id: string) {
     if (
       !window.confirm(
-        "Delete this entry and its screenshots? This cannot be undone.",
+        "Delete this day and its topics? This cannot be undone.",
       )
     ) {
       return;
@@ -81,8 +79,8 @@ export function DiaryList() {
     return (
       <main className="page">
         <EmptyState
-          title="Your proof will collect here"
-          description="Close one workday and the diary will start telling the longer story."
+          title="Your days will collect here"
+          description="Start today’s entry and the diary will start telling the longer story."
           action={<Link className="button button--primary" href="/today">Start today’s entry</Link>}
         />
       </main>
@@ -99,34 +97,37 @@ export function DiaryList() {
         </div>
       </header>
       <div className="timeline">
-        {items.map(({ entry, project, screenshots }) => (
+        {items.map(({ entry, project, topics }) => (
           <section className="timeline-entry" key={entry.id}>
             <div className="timeline-entry__meta">
               <time dateTime={entry.entryDate}>{entry.entryDate}</time>
               <span>{project.name}</span>
-              <span>{entry.status}</span>
             </div>
-            {entry.status === "completed" ? (
-              <ProofCard proof={toProofOfProgress(entry, screenshots, project)} />
-            ) : (
-              <article className="draft-card">
-                <p className="eyebrow">Draft</p>
-                <h2>{entry.progressNarrative || entry.roughNotes || "Untitled progress"}</h2>
-                <Link href={`/today?entry=${entry.id}`}>Continue entry</Link>
-              </article>
-            )}
-            <div className="timeline-entry__actions">
-              {entry.status === "completed" ? (
-                <Link href={`/today?entry=${entry.id}`}>Edit entry</Link>
+            <div className="timeline-entry__topics">
+              {entry.gitSummary ? (
+                <p className="timeline-entry__git-summary">{entry.gitSummary}</p>
               ) : null}
-              <Button
-                aria-label="Delete entry"
-                type="button"
-                variant="danger"
-                onClick={() => void removeEntry(entry.id)}
-              >
-                Delete
-              </Button>
+              {topics.length > 0 ? (
+                topics.map((topic) => (
+                  <article className="day-topic-summary" key={topic.id}>
+                    <h2>{topic.title || "Untitled topic"}</h2>
+                    {topic.problem ? <p>{topic.problem}</p> : null}
+                  </article>
+                ))
+              ) : (
+                <p className="day-topic-summary--empty">No topics recorded yet.</p>
+              )}
+              <div className="timeline-entry__actions">
+                <Link href={`/today?entry=${entry.id}`}>Edit day</Link>
+                <Button
+                  aria-label="Delete entry"
+                  type="button"
+                  variant="danger"
+                  onClick={() => void removeEntry(entry.id)}
+                >
+                  Delete
+                </Button>
+              </div>
             </div>
           </section>
         ))}

@@ -5,11 +5,15 @@ import { vi } from "vitest";
 import type { Entry, Project } from "@/domain/models";
 import type { RepositoryBundle } from "@/lib/storage/repositories";
 import { RepositoryProvider } from "@/lib/storage/repository-context";
-import { entry, project } from "@/test/fixtures";
+import { entry, project, topic } from "@/test/fixtures";
 
 import { DiaryList } from "./diary-list";
 
-function repositoriesFor(projects: Project[], entries: Entry[]) {
+function repositoriesFor(
+  projects: Project[],
+  entries: Entry[],
+  topicsByEntry: Record<string, ReturnType<typeof topic>[]> = {},
+) {
   const remove = vi.fn(async () => undefined);
   return {
     remove,
@@ -19,18 +23,23 @@ function repositoriesFor(projects: Project[], entries: Entry[]) {
         get: async (id: string) => projects.find((item) => item.id === id),
       },
       entries: { listAll: async () => entries, remove },
-      screenshots: { listByEntry: async () => [] },
-      close: () => undefined,
+      topics: {
+        listByEntry: async (entryId: string) => topicsByEntry[entryId] ?? [],
+      },
     } as unknown as RepositoryBundle,
   };
 }
 
-test("shows newest entries first with project and draft status", async () => {
-  const older = entry({ id: "older", entryDate: "2026-07-15", status: "draft", progressNarrative: "Older progress" });
-  const newer = entry({ id: "newer", projectId: "project-2", entryDate: "2026-07-16", status: "completed", progressNarrative: "Newer progress", completedAt: "2026-07-16T18:00:00.000Z" });
+test("shows newest entries first with project and topic titles", async () => {
+  const older = entry({ id: "older", entryDate: "2026-07-15" });
+  const newer = entry({ id: "newer", projectId: "project-2", entryDate: "2026-07-16" });
   const { repositories } = repositoriesFor(
     [project(), project({ id: "project-2", name: "Design System" })],
     [older, newer],
+    {
+      older: [topic({ id: "older-topic", entryId: "older", title: "Older topic" })],
+      newer: [topic({ id: "newer-topic", entryId: "newer", title: "Newer topic" })],
+    },
   );
   render(
     <RepositoryProvider repositories={repositories}>
@@ -38,21 +47,19 @@ test("shows newest entries first with project and draft status", async () => {
     </RepositoryProvider>,
   );
 
-  expect(await screen.findByText("Newer progress")).toBeInTheDocument();
+  expect(await screen.findByText("Newer topic")).toBeInTheDocument();
   expect(screen.getByText("Design System")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Continue entry" })).toHaveAttribute(
-    "href",
-    "/today?entry=older",
-  );
-  expect(document.body.textContent?.indexOf("Newer progress")).toBeLessThan(
-    document.body.textContent?.indexOf("Older progress") ?? 0,
+  expect(document.body.textContent?.indexOf("Newer topic")).toBeLessThan(
+    document.body.textContent?.indexOf("Older topic") ?? 0,
   );
 });
 
-test("confirms before deleting an entry and its screenshots", async () => {
+test("confirms before deleting a day and its topics", async () => {
   const user = userEvent.setup();
   vi.spyOn(window, "confirm").mockReturnValue(true);
-  const { repositories, remove } = repositoriesFor([project()], [entry()]);
+  const { repositories, remove } = repositoriesFor([project()], [entry()], {
+    "entry-1": [topic()],
+  });
   render(
     <RepositoryProvider repositories={repositories}>
       <DiaryList />
@@ -62,12 +69,12 @@ test("confirms before deleting an entry and its screenshots", async () => {
   await user.click(await screen.findByRole("button", { name: "Delete entry" }));
 
   expect(window.confirm).toHaveBeenCalledWith(
-    "Delete this entry and its screenshots? This cannot be undone.",
+    "Delete this day and its topics? This cannot be undone.",
   );
   await waitFor(() => expect(remove).toHaveBeenCalledWith("entry-1"));
 });
 
-test("points an empty diary toward today's ritual", async () => {
+test("points an empty diary toward today's entry", async () => {
   const { repositories } = repositoriesFor([], []);
   render(
     <RepositoryProvider repositories={repositories}>
@@ -75,8 +82,7 @@ test("points an empty diary toward today's ritual", async () => {
     </RepositoryProvider>,
   );
 
-  expect(await screen.findByRole("link", { name: "Start today’s entry" })).toHaveAttribute(
-    "href",
-    "/today",
-  );
+  expect(
+    await screen.findByRole("link", { name: "Start today’s entry" }),
+  ).toHaveAttribute("href", "/today");
 });
