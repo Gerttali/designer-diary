@@ -4,14 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
-import type { DiaryScreenshot, Entry, Project } from "@/domain/models";
-import { toProofOfProgress } from "@/domain/proof-of-progress";
-import { ProofCard } from "@/features/ritual/proof-card";
+import type { Entry, Project, Topic } from "@/domain/models";
 import { useRepositories } from "@/lib/storage/repository-context";
 
 interface ProjectEntry {
   entry: Entry;
-  screenshots: DiaryScreenshot[];
+  topics: Topic[];
 }
 
 export function ProjectTimeline({ projectId }: { projectId: string }) {
@@ -28,7 +26,7 @@ export function ProjectTimeline({ projectId }: { projectId: string }) {
       const hydrated = await Promise.all(
         entries.map(async (entry) => ({
           entry,
-          screenshots: await repositories.screenshots.listByEntry(entry.id),
+          topics: await repositories.topics.listByEntry(entry.id),
         })),
       );
       if (active) {
@@ -69,26 +67,31 @@ export function ProjectTimeline({ projectId }: { projectId: string }) {
       {items.length === 0 ? (
         <EmptyState
           title="No proof here yet"
-          description="Start today’s ritual and choose this project."
+          description="Start today’s entry and choose this project."
           action={<Link className="button button--primary" href="/today">Start today’s entry</Link>}
         />
       ) : (
         <div className="timeline">
-          {items.map(({ entry, screenshots }) => (
+          {items.map(({ entry, topics }) => (
             <section className="timeline-entry" key={entry.id}>
               <div className="timeline-entry__meta">
                 <time dateTime={entry.entryDate}>{entry.entryDate}</time>
-                <span>{entry.status}</span>
               </div>
-              {entry.status === "completed" ? (
-                <ProofCard proof={toProofOfProgress(entry, screenshots, project)} />
-              ) : (
-                <article className="draft-card">
-                  <p className="eyebrow">Draft</p>
-                  <h2>{entry.progressNarrative || entry.roughNotes || "Untitled progress"}</h2>
-                  <Link href={`/today?entry=${entry.id}`}>Continue entry</Link>
-                </article>
-              )}
+              <div className="timeline-entry__topics">
+                {entry.gitSummary ? (
+                  <p className="timeline-entry__git-summary">{entry.gitSummary}</p>
+                ) : null}
+                {topics.length > 0 ? (
+                  topics.map((topic) => (
+                    <article className="day-topic-summary" key={topic.id}>
+                      <h2>{topic.title || "Untitled topic"}</h2>
+                      {topic.problem ? <p>{topic.problem}</p> : null}
+                    </article>
+                  ))
+                ) : (
+                  <p className="day-topic-summary--empty">No topics recorded yet.</p>
+                )}
+              </div>
             </section>
           ))}
         </div>
