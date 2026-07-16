@@ -8,7 +8,7 @@ import { Field } from "@/components/ui/field";
 import type { Project } from "@/domain/models";
 import { useRepositories } from "@/lib/storage/repository-context";
 
-const colors = ["#ec8e71", "#88a9ff", "#d9fb68", "#c69cff"];
+const colors = ["#d97757", "#3e6ff2", "#1f8a6f", "#b8860b"];
 
 export function ProjectList() {
   const repositories = useRepositories();
