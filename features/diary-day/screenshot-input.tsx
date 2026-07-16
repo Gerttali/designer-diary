@@ -8,6 +8,7 @@ import type { DiaryScreenshot } from "@/domain/models";
 import { compressImage } from "@/lib/storage/image-processing";
 
 interface ScreenshotInputProps {
+  idPrefix: string;
   onAdd(file: File): Promise<void>;
   onCaption(id: string, caption: string): void;
   onMove(id: string, direction: "up" | "down"): void;
@@ -16,6 +17,7 @@ interface ScreenshotInputProps {
 }
 
 export function ScreenshotInput({
+  idPrefix,
   onAdd,
   onCaption,
   onMove,
@@ -24,6 +26,7 @@ export function ScreenshotInput({
 }: ScreenshotInputProps) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const inputId = `${idPrefix}-screenshots`;
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
@@ -41,11 +44,11 @@ export function ScreenshotInput({
 
   return (
     <div className="screenshot-field">
-      <Field id="screenshots" label="Screenshots" optional error={error}>
+      <Field id={inputId} label="Screenshots" optional error={error}>
         <input
           accept="image/jpeg,image/png,image/webp"
           disabled={busy}
-          id="screenshots"
+          id={inputId}
           onChange={(event) => void handleFile(event.target.files?.[0])}
           type="file"
         />
@@ -55,12 +58,12 @@ export function ScreenshotInput({
           {screenshots.map((screenshot, index) => (
             <li key={screenshot.id}>
               <Field
-                id={`screenshot-caption-${screenshot.id}`}
+                id={`${idPrefix}-screenshot-caption-${screenshot.id}`}
                 label={`Caption for screenshot ${index + 1}`}
                 optional
               >
                 <input
-                  id={`screenshot-caption-${screenshot.id}`}
+                  id={`${idPrefix}-screenshot-caption-${screenshot.id}`}
                   onChange={(event) => onCaption(screenshot.id, event.target.value)}
                   value={screenshot.caption}
                 />
