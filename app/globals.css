@@ -415,51 +415,8 @@ textarea {
   }
 }
 
-.ritual-page {
-  min-height: 100vh;
-  background: var(--canvas);
-}
-
-.ritual-topbar {
-  min-height: 64px;
-  padding: 0 5vw;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--muted-strong);
-  font-size: 0.8rem;
-}
-
 .status-message {
   margin: 0;
-}
-
-.ritual-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  gap: clamp(28px, 5vw, 70px);
-  padding: 48px 6vw 80px;
-}
-
-.ritual-workspace {
-  max-width: 720px;
-}
-
-.ritual-workspace > h1 {
-  margin: 10px 0;
-  font-family: var(--font-serif);
-  font-weight: 500;
-  font-size: clamp(2.6rem, 5vw, 4.4rem);
-  line-height: 1.02;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-}
-
-.ritual-lede,
-.ritual-preview > p,
-.evidence-count {
-  color: var(--muted-strong);
 }
 
 .screenshot-list {
@@ -484,123 +441,13 @@ textarea {
   padding: 9px 11px;
 }
 
-.ritual-fields {
-  display: grid;
-  gap: 24px;
-  margin-top: 34px;
-}
-
 .field-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
 
-.ritual-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 28px;
-}
-
-.ritual-actions .button--primary {
-  min-width: 220px;
-}
-
-.ritual-preview {
-  align-self: start;
-  position: sticky;
-  top: 30px;
-}
-
-.proof-card {
-  background: linear-gradient(155deg, var(--gradient-warm-start), var(--gradient-warm-end) 70%);
-  color: var(--ink);
-  border-radius: 16px;
-  padding: clamp(24px, 4vw, 38px);
-  box-shadow: 0 1px 2px rgba(28, 29, 31, 0.04), 0 12px 24px -8px rgba(28, 29, 31, 0.1);
-}
-
-.proof-card__label,
-.proof-card__section h3 {
-  color: var(--muted-strong);
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.proof-card h2 {
-  margin: 12px 0 8px;
-  font-family: var(--font-serif);
-  font-weight: 500;
-  font-size: clamp(1.8rem, 3.4vw, 2.8rem);
-  letter-spacing: -0.015em;
-  color: var(--ink);
-}
-
-.proof-card__narrative {
-  font-size: 1.02rem;
-  line-height: 1.55;
-  color: var(--ink);
-}
-
-.proof-card__evidence {
-  display: flex;
-  gap: 8px;
-  margin: 22px 0;
-}
-
-.proof-card__evidence span {
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
-  border-radius: 8px;
-  font-size: 0.75rem;
-  color: var(--muted-strong);
-}
-
-.proof-card__section {
-  padding-top: 16px;
-  margin-top: 16px;
-  border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-}
-
-.proof-card__section p,
-.proof-card__section h3 {
-  margin: 0 0 6px;
-}
-
-.completion-errors {
-  color: var(--danger);
-  margin: 18px 0;
-}
-
-.completion-message {
-  color: var(--success);
-  font-weight: 600;
-}
-
-@media (max-width: 980px) {
-  .ritual-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .ritual-preview {
-    position: static;
-  }
-}
-
 @media (max-width: 560px) {
-  .ritual-topbar {
-    align-items: flex-start;
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-  }
-
-  .ritual-layout {
-    padding-inline: 18px;
-  }
-
   .field-grid {
     grid-template-columns: 1fr;
   }
@@ -642,22 +489,102 @@ textarea {
   padding: 7px 10px;
 }
 
-.draft-card {
+.day-page {
+  min-height: 100vh;
+  background: var(--canvas);
+}
+
+.day-page__topbar {
+  min-height: 64px;
+  padding: 0 5vw;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted-strong);
+  font-size: 0.8rem;
+}
+
+.day-page__body {
+  width: min(760px, calc(100% - 64px));
+  margin: 0 auto;
+  padding: 40px 0 80px;
+  display: grid;
+  gap: 24px;
+}
+
+.day-page__topics {
+  display: grid;
+  gap: 24px;
+}
+
+.topic-card {
+  display: grid;
+  gap: 18px;
+  padding: 24px;
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 28px;
   background: var(--surface);
 }
 
-.draft-card h2 {
-  margin: 8px 0 20px;
+.topic-card__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.timeline-entry__topics {
+  display: grid;
+  gap: 12px;
+}
+
+.timeline-entry__git-summary {
+  color: var(--muted-strong);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.day-topic-summary {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.day-topic-summary h2 {
+  margin: 0 0 4px;
   font-weight: 600;
+  font-size: 1rem;
   color: var(--ink);
 }
 
-.draft-card a {
-  color: var(--accent);
-  font-weight: 600;
+.day-topic-summary p {
+  margin: 0;
+  color: var(--muted-strong);
+}
+
+.day-topic-summary--empty {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 560px) {
+  .day-page__topbar {
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .day-page__body {
+    padding-inline: 18px;
+    width: 100%;
+  }
+
+  .topic-card__header {
+    grid-template-columns: 1fr;
+  }
 }
 
 .project-hero {
