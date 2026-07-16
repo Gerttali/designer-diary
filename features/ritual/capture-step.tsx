@@ -8,12 +8,18 @@ type UpdateEntry = <K extends keyof Entry>(field: K, value: Entry[K]) => void;
 export function CaptureStep({
   entry,
   onAddScreenshot,
+  onCaptionScreenshot,
+  onMoveScreenshot,
+  onRemoveScreenshot,
   onUpdate,
   projects,
   screenshots,
 }: {
   entry: Entry;
   onAddScreenshot(file: File): Promise<void>;
+  onCaptionScreenshot(id: string, caption: string): void;
+  onMoveScreenshot(id: string, direction: "up" | "down"): void;
+  onRemoveScreenshot(id: string): void;
   onUpdate: UpdateEntry;
   projects: Project[];
   screenshots: DiaryScreenshot[];
@@ -48,7 +54,13 @@ export function CaptureStep({
           value={entry.gitSummary}
         />
       </Field>
-      <ScreenshotInput onAdd={onAddScreenshot} />
+      <ScreenshotInput
+        onAdd={onAddScreenshot}
+        onCaption={onCaptionScreenshot}
+        onMove={onMoveScreenshot}
+        onRemove={onRemoveScreenshot}
+        screenshots={screenshots}
+      />
       {screenshots.length > 0 ? (
         <p className="evidence-count">{screenshots.length} screenshot{screenshots.length === 1 ? "" : "s"} attached</p>
       ) : null}

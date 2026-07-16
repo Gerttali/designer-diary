@@ -24,8 +24,6 @@ export function RepositoryProvider({
     () => suppliedRepositories ?? createDexieRepositories(),
   );
 
-  useEffect(() => () => repositories.close(), [repositories]);
-
   return (
     <RepositoryContext.Provider value={repositories}>
       {children}
@@ -52,7 +50,6 @@ export function StorageGuard({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    setState("checking");
 
     repositories.healthcheck().then(
       () => active && setState("ready"),
@@ -76,7 +73,13 @@ export function StorageGuard({ children }: { children: ReactNode }) {
           Entries cannot be saved until browser storage is available. Your diary
           has not been changed.
         </p>
-        <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+        <button
+          type="button"
+          onClick={() => {
+            setState("checking");
+            setAttempt((value) => value + 1);
+          }}
+        >
           Try again
         </button>
       </main>

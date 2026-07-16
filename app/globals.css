@@ -383,6 +383,28 @@ textarea {
   color: var(--muted);
 }
 
+.screenshot-list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+}
+
+.screenshot-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.screenshot-list .button {
+  padding: 9px 11px;
+}
+
 .ritual-fields {
   display: grid;
   gap: 24px;

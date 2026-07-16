@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
 
 import type { DiaryScreenshot, Entry, Project } from "@/domain/models";
 import type { RepositoryBundle } from "@/lib/storage/repositories";
@@ -7,6 +8,12 @@ import { RepositoryProvider } from "@/lib/storage/repository-context";
 import { entry, project } from "@/test/fixtures";
 
 import { TodayRitual } from "./today-ritual";
+
+const { replaceRoute } = vi.hoisted(() => ({ replaceRoute: vi.fn() }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: replaceRoute }),
+}));
 
 function createRepositories(initialEntries: Entry[] = []) {
   const entries = [...initialEntries];
@@ -51,6 +58,7 @@ function createRepositories(initialEntries: Entry[] = []) {
 
 test("completes the Capture, Reflect, and Close ritual", async () => {
   const user = userEvent.setup();
+  replaceRoute.mockClear();
   const { entries, repositories } = createRepositories();
   render(
     <RepositoryProvider repositories={repositories}>
@@ -82,6 +90,9 @@ test("completes the Capture, Reflect, and Close ritual", async () => {
   await user.click(screen.getByRole("button", { name: "Complete today’s proof" }));
 
   await waitFor(() => expect(entries.at(-1)?.status).toBe("completed"));
+  expect(replaceRoute).toHaveBeenCalledWith(
+    expect.stringMatching(/^\/today\?entry=/),
+  );
   expect(screen.getByText("Today’s proof is complete.")).toBeInTheDocument();
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ function createEntry(): Entry {
 }
 
 export function TodayRitual({ entryId }: { entryId?: string }) {
+  const router = useRouter();
   const repositories = useRepositories();
   const [entry, setEntry] = useState(createEntry);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -72,7 +74,6 @@ export function TodayRitual({ entryId }: { entryId?: string }) {
 
   useEffect(() => {
     if (!loaded || !dirty) return;
-    setSaveState("saving");
     const timeout = window.setTimeout(() => {
       const updated = { ...entry, updatedAt: new Date().toISOString() };
       repositories.entries.save(updated).then(
@@ -90,6 +91,7 @@ export function TodayRitual({ entryId }: { entryId?: string }) {
   function updateEntry<K extends keyof Entry>(field: K, value: Entry[K]) {
     setEntry((current) => ({ ...current, [field]: value }));
     setDirty(true);
+    setSaveState("saving");
     setCompletedMessage(false);
   }
 
@@ -105,6 +107,44 @@ export function TodayRitual({ entryId }: { entryId?: string }) {
     };
     await repositories.screenshots.save(evidence);
     setScreenshots((current) => [...current, evidence]);
+  }
+
+  function captionScreenshot(id: string, caption: string) {
+    setScreenshots((current) =>
+      current.map((screenshot) => {
+        if (screenshot.id !== id) return screenshot;
+        const updated = { ...screenshot, caption };
+        void repositories.screenshots.save(updated);
+        return updated;
+      }),
+    );
+  }
+
+  function moveScreenshot(id: string, direction: "up" | "down") {
+    setScreenshots((current) => {
+      const index = current.findIndex((screenshot) => screenshot.id === id);
+      const target = direction === "up" ? index - 1 : index + 1;
+      if (index < 0 || target < 0 || target >= current.length) return current;
+
+      const reordered = [...current];
+      [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+      const updated = reordered.map((screenshot, sortOrder) => ({
+        ...screenshot,
+        sortOrder,
+      }));
+      void Promise.all(updated.map(repositories.screenshots.save));
+      return updated;
+    });
+  }
+
+  function removeScreenshot(id: string) {
+    void repositories.screenshots.remove(id).then(() => {
+      setScreenshots((current) =>
+        current
+          .filter((screenshot) => screenshot.id !== id)
+          .map((screenshot, sortOrder) => ({ ...screenshot, sortOrder })),
+      );
+    });
   }
 
   const selectedProject =
@@ -125,6 +165,7 @@ export function TodayRitual({ entryId }: { entryId?: string }) {
     setDirty(false);
     setSaveState("saved");
     setCompletedMessage(true);
+    router.replace(`/today?entry=${completed.id}`);
   }
 
   if (!loaded) return <p role="status">Opening today’s ritual…</p>;
@@ -164,7 +205,16 @@ export function TodayRitual({ entryId }: { entryId?: string }) {
           <p className="ritual-lede">Give today’s work the weight it deserves.</p>
 
           {stage === "capture" ? (
-            <CaptureStep entry={entry} onAddScreenshot={addScreenshot} onUpdate={updateEntry} projects={projects} screenshots={screenshots} />
+            <CaptureStep
+              entry={entry}
+              onAddScreenshot={addScreenshot}
+              onCaptionScreenshot={captionScreenshot}
+              onMoveScreenshot={moveScreenshot}
+              onRemoveScreenshot={removeScreenshot}
+              onUpdate={updateEntry}
+              projects={projects}
+              screenshots={screenshots}
+            />
           ) : null}
           {stage === "reflect" ? <ReflectStep entry={entry} onUpdate={updateEntry} /> : null}
           {stage === "close" && proof ? <CloseStep errors={errors} onComplete={finish} proof={proof} /> : null}

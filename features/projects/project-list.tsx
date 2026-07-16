@@ -25,8 +25,17 @@ export function ProjectList() {
   }, [repositories]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let active = true;
+    repositories.projects.list().then((items) => {
+      if (active) {
+        setProjects(items);
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [repositories]);
 
   async function createProject() {
     const trimmedName = name.trim();

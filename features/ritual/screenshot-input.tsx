@@ -2,10 +2,26 @@
 
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import type { DiaryScreenshot } from "@/domain/models";
 import { compressImage } from "@/lib/storage/image-processing";
 
-export function ScreenshotInput({ onAdd }: { onAdd(file: File): Promise<void> }) {
+interface ScreenshotInputProps {
+  onAdd(file: File): Promise<void>;
+  onCaption(id: string, caption: string): void;
+  onMove(id: string, direction: "up" | "down"): void;
+  onRemove(id: string): void;
+  screenshots: DiaryScreenshot[];
+}
+
+export function ScreenshotInput({
+  onAdd,
+  onCaption,
+  onMove,
+  onRemove,
+  screenshots,
+}: ScreenshotInputProps) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -24,14 +40,63 @@ export function ScreenshotInput({ onAdd }: { onAdd(file: File): Promise<void> })
   }
 
   return (
-    <Field id="screenshots" label="Screenshots" optional error={error}>
-      <input
-        accept="image/jpeg,image/png,image/webp"
-        disabled={busy}
-        id="screenshots"
-        onChange={(event) => void handleFile(event.target.files?.[0])}
-        type="file"
-      />
-    </Field>
+    <div className="screenshot-field">
+      <Field id="screenshots" label="Screenshots" optional error={error}>
+        <input
+          accept="image/jpeg,image/png,image/webp"
+          disabled={busy}
+          id="screenshots"
+          onChange={(event) => void handleFile(event.target.files?.[0])}
+          type="file"
+        />
+      </Field>
+      {screenshots.length > 0 ? (
+        <ol className="screenshot-list">
+          {screenshots.map((screenshot, index) => (
+            <li key={screenshot.id}>
+              <Field
+                id={`screenshot-caption-${screenshot.id}`}
+                label={`Caption for screenshot ${index + 1}`}
+                optional
+              >
+                <input
+                  id={`screenshot-caption-${screenshot.id}`}
+                  onChange={(event) => onCaption(screenshot.id, event.target.value)}
+                  value={screenshot.caption}
+                />
+              </Field>
+              <div className="button-row">
+                <Button
+                  aria-label={`Move screenshot ${index + 1} up`}
+                  disabled={index === 0}
+                  onClick={() => onMove(screenshot.id, "up")}
+                  type="button"
+                  variant="secondary"
+                >
+                  ↑
+                </Button>
+                <Button
+                  aria-label={`Move screenshot ${index + 1} down`}
+                  disabled={index === screenshots.length - 1}
+                  onClick={() => onMove(screenshot.id, "down")}
+                  type="button"
+                  variant="secondary"
+                >
+                  ↓
+                </Button>
+                <Button
+                  aria-label={`Remove screenshot ${index + 1}`}
+                  onClick={() => onRemove(screenshot.id)}
+                  type="button"
+                  variant="danger"
+                >
+                  Remove
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
   );
 }

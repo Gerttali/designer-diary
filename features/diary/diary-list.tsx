@@ -21,7 +21,7 @@ export function DiaryList() {
   const [items, setItems] = useState<DiaryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
+  const loadItems = useCallback(async () => {
     const [projects, entries] = await Promise.all([
       repositories.projects.list({ includeArchived: true }),
       repositories.entries.listAll(),
@@ -40,17 +40,28 @@ export function DiaryList() {
       })),
     );
 
-    setItems(
-      hydrated.filter(
-        (item): item is DiaryItem => item.project !== undefined,
-      ),
+    return hydrated.filter(
+      (item): item is DiaryItem => item.project !== undefined,
     );
-    setLoading(false);
   }, [repositories]);
 
+  const refresh = useCallback(async () => {
+    setItems(await loadItems());
+    setLoading(false);
+  }, [loadItems]);
+
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let active = true;
+    loadItems().then((nextItems) => {
+      if (active) {
+        setItems(nextItems);
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadItems]);
 
   async function removeEntry(id: string) {
     if (

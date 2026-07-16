@@ -7,6 +7,7 @@ import {
   StorageGuard,
   useRepositories,
 } from "./repository-context";
+import { StrictMode } from "react";
 
 const repositoryBundle = (
   healthcheck: RepositoryBundle["healthcheck"] = async () => undefined,
@@ -59,4 +60,20 @@ test("blocks editable content when browser storage is unavailable", async () => 
 
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(attempts).toBe(2));
+});
+
+test("opens default browser storage during Strict Mode effect replay", async () => {
+  render(
+    <StrictMode>
+      <RepositoryProvider>
+        <StorageGuard>
+          <button type="button">Edit diary</button>
+        </StorageGuard>
+      </RepositoryProvider>
+    </StrictMode>,
+  );
+
+  expect(
+    await screen.findByRole("button", { name: "Edit diary" }),
+  ).toBeInTheDocument();
 });
