@@ -5,7 +5,7 @@ import { vi } from "vitest";
 import type { DiaryScreenshot, Entry, Project, Topic } from "@/domain/models";
 import type { RepositoryBundle } from "@/lib/storage/repositories";
 import { RepositoryProvider } from "@/lib/storage/repository-context";
-import { entry, project, topic } from "@/test/fixtures";
+import { entry, project, screenshot, topic } from "@/test/fixtures";
 
 import { DayPage } from "./day-page";
 
@@ -298,6 +298,43 @@ test("reorders topics and persists updated sortOrder", async () => {
   });
   expect(screen.getByLabelText("Topic 1 title")).toHaveValue("Second topic");
   expect(screen.getByLabelText("Topic 2 title")).toHaveValue("First topic");
+});
+
+test("persists reorder for a screenshot-only blank topic", async () => {
+  const user = userEvent.setup();
+  const today = new Date().toISOString().slice(0, 10);
+  const todaysEntry = entry({ id: "today-entry", entryDate: today });
+  const blank = topic({
+    id: "topic-blank",
+    entryId: "today-entry",
+    title: "",
+    sortOrder: 0,
+  });
+  const titled = topic({
+    id: "topic-titled",
+    entryId: "today-entry",
+    title: "Named topic",
+    sortOrder: 1,
+  });
+  const { topics, repositories } = createRepositories(
+    [todaysEntry],
+    [blank, titled],
+    [screenshot({ id: "shot-1", topicId: "topic-blank", sortOrder: 0 })],
+  );
+
+  render(
+    <RepositoryProvider repositories={repositories}>
+      <DayPage entryId="today-entry" />
+    </RepositoryProvider>,
+  );
+
+  expect(await screen.findByDisplayValue("Named topic")).toBeInTheDocument();
+  await user.click(screen.getAllByRole("button", { name: "Move topic down" })[0]);
+
+  await waitFor(() => {
+    expect(topics.find((item) => item.id === "topic-blank")?.sortOrder).toBe(1);
+    expect(topics.find((item) => item.id === "topic-titled")?.sortOrder).toBe(0);
+  });
 });
 
 test("mirrors e2e: two topics with screenshot persist across reload load", async () => {

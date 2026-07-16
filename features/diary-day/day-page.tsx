@@ -125,9 +125,12 @@ export function DayPage({ entryId }: { entryId?: string }) {
       const shouldSaveEntry = entryDirty;
       const entrySnapshot = entry;
       const topicsSnapshot = topics;
+      const screenshotsSnapshot = screenshotsByTopic;
       const now = new Date().toISOString();
       const savableTopics = topicsSnapshot.filter(
-        (topic) => dirtyIdsSnapshot.has(topic.id) && hasSavableContent(topic),
+        (topic) =>
+          dirtyIdsSnapshot.has(topic.id) &&
+          (hasSavableContent(topic) || (screenshotsSnapshot[topic.id]?.length ?? 0) > 0),
       );
       const writes: Promise<unknown>[] = [];
 
@@ -174,7 +177,7 @@ export function DayPage({ entryId }: { entryId?: string }) {
       );
     }, 500);
     return () => window.clearTimeout(timeout);
-  }, [dirtyTopicIds, entry, entryDirty, entryId, loaded, repositories, topics]);
+  }, [dirtyTopicIds, entry, entryDirty, entryId, loaded, repositories, screenshotsByTopic, topics]);
 
   function markEdited() {
     editVersionRef.current += 1;
