@@ -1,14 +1,3 @@
-export type EntryStatus = "draft" | "completed";
-
-export type Mood =
-  | "frustrated"
-  | "flat"
-  | "steady"
-  | "good"
-  | "energized";
-
-export type Energy = 1 | 2 | 3 | 4 | 5;
-
 export interface Project {
   id: string;
   name: string;
@@ -23,26 +12,27 @@ export interface Entry {
   id: string;
   projectId: string;
   entryDate: string;
-  status: EntryStatus;
-  roughNotes: string;
   gitSummary: string;
-  mood: Mood | null;
-  energy: Energy | null;
-  progressNarrative: string;
-  productImpact: string;
-  decisions: string;
-  friction: string;
-  nextStep: string;
   createdAt: string;
   updatedAt: string;
-  completedAt: string | null;
 }
 
-export type EntryDraft = Entry;
+export interface Topic {
+  id: string;
+  entryId: string;
+  title: string;
+  problem: string;
+  wentWrong: string;
+  learned: string;
+  nextStep: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface DiaryScreenshot {
   id: string;
-  entryId: string;
+  topicId: string;
   blob: Blob;
   mimeType: string;
   caption: string;
