@@ -104,6 +104,11 @@ export function DayPage({ entryId }: { entryId?: string }) {
 
       Promise.all(writes).then(
         () => {
+          // Keep the URL in sync without remounting (router.replace would remount
+          // via the App Router and wipe in-progress topic edits mid-save).
+          if (!entryId) {
+            window.history.replaceState(null, "", `/today?entry=${entry.id}`);
+          }
           setEntryDirty(false);
           setDirtyTopicIds(new Set());
           setSaveState("saved");
@@ -112,7 +117,7 @@ export function DayPage({ entryId }: { entryId?: string }) {
       );
     }, 500);
     return () => window.clearTimeout(timeout);
-  }, [dirtyTopicIds, entry, entryDirty, loaded, repositories, topics]);
+  }, [dirtyTopicIds, entry, entryDirty, entryId, loaded, repositories, topics]);
 
   function updateEntry<K extends keyof Entry>(field: K, value: Entry[K]) {
     setEntry((current) => ({ ...current, [field]: value }));
