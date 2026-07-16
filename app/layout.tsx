@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
 
+import { AppShell } from "@/components/app-shell";
+import {
+  RepositoryProvider,
+  StorageGuard,
+} from "@/lib/storage/repository-context";
+
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,7 +20,11 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <span className="sr-only">Designer Diary</span>
-        {children}
+        <RepositoryProvider>
+          <StorageGuard>
+            <AppShell>{children}</AppShell>
+          </StorageGuard>
+        </RepositoryProvider>
       </body>
     </html>
   );
