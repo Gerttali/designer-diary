@@ -6,6 +6,7 @@ import type {
   ProjectRepository,
   RepositoryBundle,
   ScreenshotRepository,
+  TopicRepository,
 } from "./repositories";
 
 function newestEntryFirst(a: Entry, b: Entry) {
@@ -49,12 +50,31 @@ export function createDexieRepositories(
     async save(screenshot) {
       await db.screenshots.put(screenshot);
     },
-    async listByEntry(entryId) {
-      const records = await db.screenshots.where("entryId").equals(entryId).toArray();
+    async listByTopic(topicId) {
+      const records = await db.screenshots.where("topicId").equals(topicId).toArray();
       return records.sort((a, b) => a.sortOrder - b.sortOrder);
     },
     async remove(id) {
       await db.screenshots.delete(id);
+    },
+  };
+
+  const topics: TopicRepository = {
+    async save(topic) {
+      await db.topics.put(topic);
+    },
+    async get(id) {
+      return db.topics.get(id);
+    },
+    async listByEntry(entryId) {
+      const records = await db.topics.where("entryId").equals(entryId).toArray();
+      return records.sort((a, b) => a.sortOrder - b.sortOrder);
+    },
+    async remove(id) {
+      await db.transaction("rw", db.topics, db.screenshots, async () => {
+        await db.screenshots.where("topicId").equals(id).delete();
+        await db.topics.delete(id);
+      });
     },
   };
 
@@ -73,16 +93,30 @@ export function createDexieRepositories(
       return records.sort(newestEntryFirst);
     },
     async remove(id) {
-      await db.transaction("rw", db.entries, db.screenshots, async () => {
-        await db.screenshots.where("entryId").equals(id).delete();
-        await db.entries.delete(id);
-      });
+      await db.transaction(
+        "rw",
+        db.entries,
+        db.topics,
+        db.screenshots,
+        async () => {
+          const relatedTopics = await db.topics.where("entryId").equals(id).toArray();
+          const topicIds = relatedTopics.map((topic) => topic.id);
+
+          if (topicIds.length > 0) {
+            await db.screenshots.where("topicId").anyOf(topicIds).delete();
+          }
+
+          await db.topics.where("entryId").equals(id).delete();
+          await db.entries.delete(id);
+        },
+      );
     },
   };
 
   return {
     projects,
     entries,
+    topics,
     screenshots,
     async healthcheck() {
       await db.open();
@@ -93,6 +127,7 @@ export function createDexieRepositories(
         "rw",
         db.projects,
         db.entries,
+        db.topics,
         db.screenshots,
         async () => {
           const relatedEntries = await db.entries
@@ -102,7 +137,17 @@ export function createDexieRepositories(
           const entryIds = relatedEntries.map((entry) => entry.id);
 
           if (entryIds.length > 0) {
-            await db.screenshots.where("entryId").anyOf(entryIds).delete();
+            const relatedTopics = await db.topics
+              .where("entryId")
+              .anyOf(entryIds)
+              .toArray();
+            const topicIds = relatedTopics.map((topic) => topic.id);
+
+            if (topicIds.length > 0) {
+              await db.screenshots.where("topicId").anyOf(topicIds).delete();
+            }
+
+            await db.topics.where("entryId").anyOf(entryIds).delete();
           }
 
           await db.entries.where("projectId").equals(id).delete();

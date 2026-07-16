@@ -1,4 +1,4 @@
-import type { DiaryScreenshot, Entry, Project } from "@/domain/models";
+import type { DiaryScreenshot, Entry, Project, Topic } from "@/domain/models";
 
 export interface ProjectRepository {
   save(project: Project): Promise<void>;
@@ -16,15 +16,23 @@ export interface EntryRepository {
   remove(id: string): Promise<void>;
 }
 
+export interface TopicRepository {
+  save(topic: Topic): Promise<void>;
+  get(id: string): Promise<Topic | undefined>;
+  listByEntry(entryId: string): Promise<Topic[]>;
+  remove(id: string): Promise<void>;
+}
+
 export interface ScreenshotRepository {
   save(screenshot: DiaryScreenshot): Promise<void>;
-  listByEntry(entryId: string): Promise<DiaryScreenshot[]>;
+  listByTopic(topicId: string): Promise<DiaryScreenshot[]>;
   remove(id: string): Promise<void>;
 }
 
 export interface RepositoryBundle {
   projects: ProjectRepository;
   entries: EntryRepository;
+  topics: TopicRepository;
   screenshots: ScreenshotRepository;
   healthcheck(): Promise<void>;
   deleteProject(id: string): Promise<void>;

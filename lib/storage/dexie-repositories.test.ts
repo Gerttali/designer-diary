@@ -1,4 +1,4 @@
-import { entry, project, screenshot } from "@/test/fixtures";
+import { entry, project, screenshot, topic } from "@/test/fixtures";
 
 import { createDexieRepositories } from "./dexie-repositories";
 
@@ -53,30 +53,63 @@ test("archives a project without deleting its history", async () => {
   repositories.close();
 });
 
-test("deleting an entry also deletes its screenshots", async () => {
+test("orders topics for an entry and reflects saved edits", async () => {
+  const repositories = createDexieRepositories(`topics-${crypto.randomUUID()}`);
+  const first = topic({ id: "first", sortOrder: 0, title: "Group sidebar cleanup" });
+  const second = topic({ id: "second", sortOrder: 1, title: "4K scaling" });
+
+  await repositories.topics.save(first);
+  await repositories.topics.save(second);
+  await repositories.topics.save({ ...first, title: "Group sidebar cleanup, revisited" });
+
+  const stored = await repositories.topics.listByEntry("entry-1");
+  expect(stored.map(({ id }) => id)).toEqual(["first", "second"]);
+  expect(stored[0].title).toBe("Group sidebar cleanup, revisited");
+
+  repositories.close();
+});
+
+test("deleting a topic also deletes its screenshots", async () => {
+  const repositories = createDexieRepositories(`topic-delete-${crypto.randomUUID()}`);
+  await repositories.topics.save(topic());
+  await repositories.screenshots.save(screenshot());
+
+  await repositories.topics.remove("topic-1");
+
+  expect(await repositories.topics.get("topic-1")).toBeUndefined();
+  expect(await repositories.screenshots.listByTopic("topic-1")).toEqual([]);
+
+  repositories.close();
+});
+
+test("deleting an entry cascades through its topics and screenshots", async () => {
   const repositories = createDexieRepositories(`entry-delete-${crypto.randomUUID()}`);
   await repositories.entries.save(entry());
+  await repositories.topics.save(topic());
   await repositories.screenshots.save(screenshot());
 
   await repositories.entries.remove("entry-1");
 
   expect(await repositories.entries.get("entry-1")).toBeUndefined();
-  expect(await repositories.screenshots.listByEntry("entry-1")).toEqual([]);
+  expect(await repositories.topics.listByEntry("entry-1")).toEqual([]);
+  expect(await repositories.screenshots.listByTopic("topic-1")).toEqual([]);
 
   repositories.close();
 });
 
-test("explicit project deletion cascades through entries and screenshots", async () => {
+test("explicit project deletion cascades through entries, topics, and screenshots", async () => {
   const repositories = createDexieRepositories(`project-delete-${crypto.randomUUID()}`);
   await repositories.projects.save(project());
   await repositories.entries.save(entry());
+  await repositories.topics.save(topic());
   await repositories.screenshots.save(screenshot());
 
   await repositories.deleteProject("project-1");
 
   expect(await repositories.projects.get("project-1")).toBeUndefined();
   expect(await repositories.entries.listByProject("project-1")).toEqual([]);
-  expect(await repositories.screenshots.listByEntry("entry-1")).toEqual([]);
+  expect(await repositories.topics.listByEntry("entry-1")).toEqual([]);
+  expect(await repositories.screenshots.listByTopic("topic-1")).toEqual([]);
 
   repositories.close();
 });

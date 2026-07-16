@@ -39,9 +39,15 @@ function createRepositories(initialProjects: Project[] = [], entries: Entry[] = 
         entries.filter((item) => item.projectId === projectId),
       remove: async () => undefined,
     },
+    topics: {
+      save: async () => undefined,
+      get: async () => undefined,
+      listByEntry: async () => [],
+      remove: async () => undefined,
+    },
     screenshots: {
       save: async () => undefined,
-      listByEntry: async () => [],
+      listByTopic: async () => [],
       remove: async () => undefined,
     },
     healthcheck: async () => undefined,

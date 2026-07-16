@@ -14,6 +14,7 @@ const repositoryBundle = (
 ): RepositoryBundle => ({
   projects: {} as RepositoryBundle["projects"],
   entries: {} as RepositoryBundle["entries"],
+  topics: {} as RepositoryBundle["topics"],
   screenshots: {} as RepositoryBundle["screenshots"],
   healthcheck,
   deleteProject: async () => undefined,
