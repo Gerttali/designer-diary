@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("creates durable proof from a project workday", async ({ page }) => {
+test("creates a durable diary day from several topics", async ({ page }) => {
   await page.goto("/projects");
   await page.getByRole("button", { name: "Create your first project" }).click();
   await page.getByLabel("Project name").fill("Profile & Groups");
@@ -11,10 +11,13 @@ test("creates durable proof from a project workday", async ({ page }) => {
 
   await page.getByRole("link", { name: "Today", exact: true }).click();
   await page.getByLabel("Project").selectOption({ label: "Profile & Groups" });
-  await page
-    .getByLabel("What moved forward?")
-    .fill("Built coherence across profile, groups, and navigation.");
   await page.getByLabel("Git summary").fill("feat: improve profile and groups");
+
+  await page.getByRole("button", { name: "Add topic" }).click();
+  await page.getByLabel("Topic 1 title").fill("Group sidebar cleanup");
+  await page
+    .getByLabel("What problem was I solving?")
+    .fill("The group sidebar had turned into a management surface.");
   await page.getByLabel("Screenshots").setInputFiles({
     name: "evidence.png",
     mimeType: "image/png",
@@ -23,34 +26,23 @@ test("creates durable proof from a project workday", async ({ page }) => {
       "base64",
     ),
   });
-  await expect(page.getByText("1 screenshot attached")).toBeVisible();
+  await expect(page.getByLabel("Caption for screenshot 1")).toBeVisible();
 
-  await page.getByRole("button", { name: "Continue to reflect" }).click();
-  await page
-    .getByLabel("Progress narrative")
-    .fill("Built coherence across profile, groups, and navigation.");
-  await page
-    .getByLabel("Product impact")
-    .fill("Identity and group management now feel production-ready.");
-  await page.getByLabel("Decisions made").fill("Kept navigation patterns consistent.");
-  await page.getByLabel("Open friction").fill("Responsive states still need polish.");
-  await page.getByLabel("Next step").fill("Finish responsive polish.");
-  await page.getByRole("button", { name: "Review proof" }).click();
-  await page.getByRole("button", { name: "Complete today’s proof" }).click();
+  await page.getByRole("button", { name: "Add topic" }).click();
+  await page.getByLabel("Topic 2 title").fill("4K scaling");
 
-  await expect(page.getByText("Today’s proof is complete.")).toBeVisible();
+  await expect(page.getByText("Saving…")).toBeVisible();
+  await expect(page.getByText("Saved locally")).toBeVisible();
   await expect(page).toHaveURL(/\/today\?entry=/);
   await page.reload();
-  await expect(
-    page
-      .getByRole("article")
-      .getByText("Built coherence across profile, groups, and navigation."),
-  ).toBeVisible();
+  await expect(page.getByLabel("Topic 1 title")).toHaveValue("Group sidebar cleanup");
+  await expect(page.getByLabel("Topic 2 title")).toHaveValue("4K scaling");
 
   await page.getByRole("link", { name: "Diary", exact: true }).click();
   await expect(page).toHaveURL(/\/diary$/);
+  await expect(page.getByText("Group sidebar cleanup")).toBeVisible();
+  await expect(page.getByText("4K scaling")).toBeVisible();
   await expect(
-    page.getByText("Identity and group management now feel production-ready."),
+    page.getByText("The group sidebar had turned into a management surface."),
   ).toBeVisible();
-  await expect(page.getByText("1 screenshot", { exact: true })).toBeVisible();
 });

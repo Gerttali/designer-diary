@@ -29,7 +29,7 @@ test("keeps the diary shell usable on a small screen", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible();
   await expect(
     page.getByRole("heading", {
-      name: "Create a project before closing your first day",
+      name: "Create a project before starting today’s entry",
     }),
   ).toBeVisible();
   await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
