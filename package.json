@@ -1,7 +1,7 @@
 {
   "name": "designer-diary",
   "version": "1.0.0",
-  "description": "Proof of progress for product designers.",
+  "description": "A lightweight daily product development diary.",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -21,7 +21,6 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "dexie": "^4.4.4",
     "lucide-react": "^1.24.0",
     "next": "^16.2.10",
     "react": "^19.2.7",
@@ -40,7 +39,6 @@
     "@vitejs/plugin-react": "^6.0.3",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.2.10",
-    "fake-indexeddb": "^6.2.5",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4.3.2",
     "typescript": "^6.0.3",

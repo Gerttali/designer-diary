@@ -1,88 +1,144 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 
-import type { Entry, Project } from "@/domain/models";
 import type { RepositoryBundle } from "@/lib/storage/repositories";
 import { RepositoryProvider } from "@/lib/storage/repository-context";
-import { entry, project, topic } from "@/test/fixtures";
+import { entry, screenshot } from "@/test/fixtures";
 
 import { DiaryList } from "./diary-list";
 
-function repositoriesFor(
-  projects: Project[],
-  entries: Entry[],
-  topicsByEntry: Record<string, ReturnType<typeof topic>[]> = {},
-) {
-  const remove = vi.fn(async () => undefined);
+function createRepositories(
+  entries = [entry()],
+  shotsByEntry: Record<string, ReturnType<typeof screenshot>[]> = {},
+): RepositoryBundle {
   return {
-    remove,
-    repositories: {
-      projects: {
-        list: async () => projects,
-        get: async (id: string) => projects.find((item) => item.id === id),
-      },
-      entries: { listAll: async () => entries, remove },
-      topics: {
-        listByEntry: async (entryId: string) => topicsByEntry[entryId] ?? [],
-      },
-    } as unknown as RepositoryBundle,
+    entries: {
+      save: vi.fn(async () => undefined),
+      get: vi.fn(async () => undefined),
+      listAll: vi.fn(async () => entries),
+      remove: vi.fn(async () => undefined),
+    },
+    screenshots: {
+      save: vi.fn(async () => undefined),
+      listByEntry: vi.fn(async (entryId: string) => shotsByEntry[entryId] ?? []),
+      remove: vi.fn(async () => undefined),
+    },
+    healthcheck: async () => undefined,
+    close: () => undefined,
   };
 }
 
-test("shows newest entries first with project and topic titles", async () => {
-  const older = entry({ id: "older", entryDate: "2026-07-15" });
-  const newer = entry({ id: "newer", projectId: "project-2", entryDate: "2026-07-16" });
-  const { repositories } = repositoriesFor(
-    [project(), project({ id: "project-2", name: "Design System" })],
-    [older, newer],
-    {
-      older: [topic({ id: "older-topic", entryId: "older", title: "Older topic" })],
-      newer: [topic({ id: "newer-topic", entryId: "newer", title: "Newer topic" })],
-    },
-  );
+test("lists entries as full-width archive rows linked into the reading view", async () => {
   render(
-    <RepositoryProvider repositories={repositories}>
+    <RepositoryProvider repositories={createRepositories()}>
       <DiaryList />
     </RepositoryProvider>,
   );
 
-  expect(await screen.findByText("Newer topic")).toBeInTheDocument();
-  expect(screen.getByText("Design System")).toBeInTheDocument();
-  expect(document.body.textContent?.indexOf("Newer topic")).toBeLessThan(
-    document.body.textContent?.indexOf("Older topic") ?? 0,
-  );
-});
-
-test("confirms before deleting a day and its topics", async () => {
-  const user = userEvent.setup();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
-  const { repositories, remove } = repositoriesFor([project()], [entry()], {
-    "entry-1": [topic()],
+  const link = await screen.findByRole("link", {
+    name: /The group sidebar had turned into a management surface/,
   });
-  render(
-    <RepositoryProvider repositories={repositories}>
-      <DiaryList />
-    </RepositoryProvider>,
-  );
-
-  await user.click(await screen.findByRole("button", { name: "Delete entry" }));
-
-  expect(window.confirm).toHaveBeenCalledWith(
-    "Delete this day and its topics? This cannot be undone.",
-  );
-  await waitFor(() => expect(remove).toHaveBeenCalledWith("entry-1"));
+  expect(link).toHaveAttribute("href", "/diary/entry-1");
+  expect(link).toHaveClass("diary-archive__row");
 });
 
-test("points an empty diary toward today's entry", async () => {
-  const { repositories } = repositoriesFor([], []);
+test("groups entries by month with a document-style heading", async () => {
   render(
-    <RepositoryProvider repositories={repositories}>
+    <RepositoryProvider
+      repositories={createRepositories([
+        entry({ id: "july", entryDate: "2026-07-16" }),
+        entry({
+          id: "june",
+          entryDate: "2026-06-02",
+          solving: "Shipping the week strip without clutter.",
+        }),
+      ])}
+    >
       <DiaryList />
     </RepositoryProvider>,
   );
 
-  expect(
-    await screen.findByRole("link", { name: "Start today’s entry" }),
-  ).toHaveAttribute("href", "/today");
+  expect(screen.queryByRole("heading", { name: "Diary" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "July 2026" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "June 2026" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "+ New entry" })).toHaveAttribute("href", "/new");
+});
+
+test("shows an optional image count when screenshots exist", async () => {
+  render(
+    <RepositoryProvider
+      repositories={createRepositories([entry()], {
+        "entry-1": [
+          screenshot({ id: "shot-1" }),
+          screenshot({ id: "shot-2", sortOrder: 1 }),
+        ],
+      })}
+    >
+      <DiaryList />
+    </RepositoryProvider>,
+  );
+
+  const link = await screen.findByRole("link", {
+    name: /The group sidebar had turned into a management surface/,
+  });
+  expect(within(link).getByLabelText("2 images")).toBeInTheDocument();
+  expect(within(link).getByText("2")).toBeInTheDocument();
+});
+
+test("shows an empty state when there are no entries", async () => {
+  render(
+    <RepositoryProvider repositories={createRepositories([])}>
+      <DiaryList />
+    </RepositoryProvider>,
+  );
+
+  expect(await screen.findByText("Your diary is empty")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Write today’s entry" })).toHaveAttribute(
+    "href",
+    "/new",
+  );
+});
+
+test("hides untouched blank drafts from the list", async () => {
+  const blank = entry({
+    id: "blank",
+    solving: "",
+    nextStep: "",
+    decisions: null,
+    wentWrong: null,
+    learned: null,
+  });
+  const withIntent = entry({
+    id: "intent",
+    solving: "",
+    decisions: "",
+    wentWrong: null,
+    learned: null,
+  });
+
+  render(
+    <RepositoryProvider repositories={createRepositories([blank, withIntent])}>
+      <DiaryList />
+    </RepositoryProvider>,
+  );
+
+  expect(await screen.findByRole("link", { name: /Untitled entry/ })).toHaveAttribute(
+    "href",
+    "/diary/intent",
+  );
+  expect(screen.queryByRole("link", { name: /\/diary\/blank/ })).not.toBeInTheDocument();
+});
+
+test("does not offer delete or edit actions on the archive list", async () => {
+  render(
+    <RepositoryProvider repositories={createRepositories()}>
+      <DiaryList />
+    </RepositoryProvider>,
+  );
+
+  await screen.findByRole("link", {
+    name: /The group sidebar had turned into a management surface/,
+  });
+  expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Edit" })).not.toBeInTheDocument();
 });

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { createDexieRepositories } from "./dexie-repositories";
+import { createHttpRepositories } from "./http-repositories";
 import type { RepositoryBundle } from "./repositories";
 
 const RepositoryContext = createContext<RepositoryBundle | null>(null);
@@ -21,7 +21,7 @@ export function RepositoryProvider({
   repositories?: RepositoryBundle;
 }) {
   const [repositories] = useState(
-    () => suppliedRepositories ?? createDexieRepositories(),
+    () => suppliedRepositories ?? createHttpRepositories(),
   );
 
   return (
@@ -68,10 +68,10 @@ export function StorageGuard({ children }: { children: ReactNode }) {
   if (state === "failed") {
     return (
       <main>
-        <h1>Designer Diary needs browser storage</h1>
+        <h1>Dev Diary needs local storage</h1>
         <p>
-          Entries cannot be saved until browser storage is available. Your diary
-          has not been changed.
+          Entries are saved on disk via the local app server. Make sure{" "}
+          <code>pnpm dev</code> is running and try again.
         </p>
         <button
           type="button"

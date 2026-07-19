@@ -7,17 +7,13 @@ import {
   StorageGuard,
   useRepositories,
 } from "./repository-context";
-import { StrictMode } from "react";
 
 const repositoryBundle = (
   healthcheck: RepositoryBundle["healthcheck"] = async () => undefined,
 ): RepositoryBundle => ({
-  projects: {} as RepositoryBundle["projects"],
   entries: {} as RepositoryBundle["entries"],
-  topics: {} as RepositoryBundle["topics"],
   screenshots: {} as RepositoryBundle["screenshots"],
   healthcheck,
-  deleteProject: async () => undefined,
   close: () => undefined,
 });
 
@@ -36,7 +32,7 @@ test("provides repositories to feature components", () => {
   expect(screen.getByText("Repository ready")).toBeInTheDocument();
 });
 
-test("blocks editable content when browser storage is unavailable", async () => {
+test("blocks editable content when local storage is unavailable", async () => {
   const user = userEvent.setup();
   let attempts = 0;
   const repositories = repositoryBundle(async () => {
@@ -54,7 +50,7 @@ test("blocks editable content when browser storage is unavailable", async () => 
 
   expect(
     await screen.findByRole("heading", {
-      name: "Designer Diary needs browser storage",
+      name: "Dev Diary needs local storage",
     }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Edit diary" })).not.toBeInTheDocument();
@@ -63,15 +59,13 @@ test("blocks editable content when browser storage is unavailable", async () => 
   await waitFor(() => expect(attempts).toBe(2));
 });
 
-test("opens default browser storage during Strict Mode effect replay", async () => {
+test("renders children once healthcheck passes", async () => {
   render(
-    <StrictMode>
-      <RepositoryProvider>
-        <StorageGuard>
-          <button type="button">Edit diary</button>
-        </StorageGuard>
-      </RepositoryProvider>
-    </StrictMode>,
+    <RepositoryProvider repositories={repositoryBundle()}>
+      <StorageGuard>
+        <button type="button">Edit diary</button>
+      </StorageGuard>
+    </RepositoryProvider>,
   );
 
   expect(

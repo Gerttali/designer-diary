@@ -1,24 +1,24 @@
 import { expect, test } from "@playwright/test";
 
-test("creates a durable diary day from several topics", async ({ page }) => {
-  await page.goto("/projects");
-  await page.getByRole("button", { name: "Create your first project" }).click();
-  await page.getByLabel("Project name").fill("Profile & Groups");
-  await page
-    .getByLabel("Description")
-    .fill("Identity and group management work.");
-  await page.getByRole("button", { name: "Create project" }).click();
+test("creates, edits inline, and revisits a diary entry", async ({ page }) => {
+  await page.goto("/new");
+  await expect(page).toHaveURL(/\/diary\/.+/);
 
-  await page.getByRole("link", { name: "Today", exact: true }).click();
-  await page.getByLabel("Project").selectOption({ label: "Profile & Groups" });
-  await page.getByLabel("Git summary").fill("feat: improve profile and groups");
+  await page.getByLabel("What did you work on?").fill(
+    "The group sidebar had turned into a management surface.",
+  );
+  await page.getByRole("button", { name: "+ Add optional section" }).click();
+  await page.getByRole("menuitem", { name: "Decision made" }).click();
+  await page.getByLabel("Decision made").fill("Collapse management into overflow.");
+  await page.getByRole("button", { name: "+ Add optional section" }).click();
+  await page.getByRole("menuitem", { name: "What went wrong / feels off" }).click();
+  await page.getByLabel("What went wrong / feels off").fill("Too many competing actions.");
+  await page.getByRole("button", { name: "+ Add optional section" }).click();
+  await page.getByRole("menuitem", { name: "What I learned" }).click();
+  await page.getByLabel("What I learned").fill("One primary action per surface.");
+  await page.getByLabel("Next step").fill("Prototype the overflow menu.");
 
-  await page.getByRole("button", { name: "Add topic" }).click();
-  await page.getByLabel("Topic 1 title").fill("Group sidebar cleanup");
-  await page
-    .getByLabel("What problem was I solving?")
-    .fill("The group sidebar had turned into a management surface.");
-  await page.getByLabel("Screenshots").setInputFiles({
+  await page.getByLabel("Add image").setInputFiles({
     name: "evidence.png",
     mimeType: "image/png",
     buffer: Buffer.from(
@@ -26,23 +26,30 @@ test("creates a durable diary day from several topics", async ({ page }) => {
       "base64",
     ),
   });
-  await expect(page.getByLabel("Caption for screenshot 1")).toBeVisible();
+  await expect(page.getByPlaceholder("Add a caption…")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add topic" }).click();
-  await page.getByLabel("Topic 2 title").fill("4K scaling");
+  await expect(page.getByText("Saving…")).toBeHidden({ timeout: 10000 });
+  await expect(page.getByText("Saved")).toBeVisible({ timeout: 5000 });
+  await expect(page.getByLabel("What did you work on?")).toHaveValue(
+    "The group sidebar had turned into a management surface.",
+  );
+  await expect(page.getByRole("img", { name: "Diary screenshot" })).toBeVisible();
 
-  await expect(page.getByRole("status")).toHaveText("Saving…");
-  await expect(page.getByRole("status")).toHaveText("Saved locally");
-  await expect(page).toHaveURL(/\/today\?entry=/);
+  // Let the final autosave settle before reload.
+  await page.waitForTimeout(800);
   await page.reload();
-  await expect(page.getByLabel("Topic 1 title")).toHaveValue("Group sidebar cleanup");
-  await expect(page.getByLabel("Topic 2 title")).toHaveValue("4K scaling");
+  await expect(page.getByLabel("What did you work on?")).toHaveValue(
+    "The group sidebar had turned into a management surface.",
+  );
+  await expect(page.getByLabel("Decision made")).toHaveValue(
+    "Collapse management into overflow.",
+  );
 
   await page.getByRole("link", { name: "Diary", exact: true }).click();
   await expect(page).toHaveURL(/\/diary$/);
-  await expect(page.getByText("Group sidebar cleanup")).toBeVisible();
-  await expect(page.getByText("4K scaling")).toBeVisible();
   await expect(
-    page.getByText("The group sidebar had turned into a management surface."),
+    page.getByRole("link", {
+      name: /The group sidebar had turned into a management surface/,
+    }).first(),
   ).toBeVisible();
 });

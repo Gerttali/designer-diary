@@ -1,71 +1,43 @@
 "use client";
 
-import { BookOpen, Folder, Menu, Target, X } from "lucide-react";
+import { BookOpen, Home, Menu, PenLine, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
-
-import type { Project } from "@/domain/models";
-import { useRepositories } from "@/lib/storage/repository-context";
+import { useState, type ReactNode } from "react";
 
 const primaryLinks = [
-  { href: "/today", label: "Today", Icon: Target },
+  { href: "/", label: "Home", Icon: Home },
+  { href: "/new", label: "New entry", Icon: PenLine },
   { href: "/diary", label: "Diary", Icon: BookOpen },
-  { href: "/projects", label: "Projects", Icon: Folder },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { projects } = useRepositories();
-  const [activeProjects, setActiveProjects] = useState<Project[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    projects.list().then((items) => active && setActiveProjects(items));
-    return () => {
-      active = false;
-    };
-  }, [projects]);
-
   const navigation = (
-    <>
-      <nav aria-label="Primary navigation" className="shell__nav">
-        {primaryLinks.map(({ href, label, Icon }) => (
-          <Link href={href} key={href} onClick={() => setMenuOpen(false)}>
-            <Icon aria-hidden="true" size={17} />
-            {label}
-          </Link>
-        ))}
-      </nav>
-      <div className="shell__projects">
-        <p className="shell__label">Projects</p>
-        {activeProjects.map((project) => (
-          <Link
-            href={`/projects/${project.id}`}
-            key={project.id}
-            onClick={() => setMenuOpen(false)}
-          >
-            <span className="project-dot" style={{ background: project.color }} />
-            {project.name}
-          </Link>
-        ))}
-      </div>
-    </>
+    <nav aria-label="Primary navigation" className="shell__nav">
+      {primaryLinks.map(({ href, label, Icon }) => (
+        <Link href={href} key={href} onClick={() => setMenuOpen(false)}>
+          <Icon aria-hidden="true" size={17} />
+          {label}
+        </Link>
+      ))}
+    </nav>
   );
 
   return (
     <div className="shell">
       <aside className="shell__sidebar">
-        <Link className="wordmark" href="/today">
-          <span aria-hidden="true">P</span>
-          Designer Diary
+        <Link className="wordmark" href="/">
+          <span aria-hidden="true">D</span>
+          Dev Diary
         </Link>
         {navigation}
-        <p className="shell__local-note">Saved locally in this browser</p>
+        <p className="shell__local-note">Saved on disk in this project</p>
       </aside>
       <header className="shell__mobile-header">
-        <Link className="wordmark" href="/today">
-          <span aria-hidden="true">P</span>
-          Designer Diary
+        <Link className="wordmark" href="/">
+          <span aria-hidden="true">D</span>
+          Dev Diary
         </Link>
         <button
           aria-expanded={menuOpen}

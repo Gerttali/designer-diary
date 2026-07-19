@@ -1,24 +1,23 @@
-# Designer Diary
+# Dev Diary
 
-Designer Diary is a local-first progress translator for product designers. It turns rough notes, screenshots, Git summaries, and reflection into durable day pages of independent topic cards.
-
-The first version is intentionally manual and single-user. It establishes projects, the day page, and diary history before adding accounts, teams, cloud sync, or AI.
+A lightweight, local-first daily product development diary. Structured fields replace Notion template busywork — you fill in what you worked on, optional reflections, and screenshots; the app handles presentation.
 
 ## What works
 
-- Named projects with archive and explicit cascading deletion
-- A single, always-editable day page — no ritual stages, no draft/completed status
-- An open-ended list of topic cards per day, each with its own title, problem, went-wrong, learned, and next-step fields
-- Screenshot validation, compression, captioning, ordering, and removal, scoped per topic
-- Debounced local autosave with clear save and failure states
-- Cross-project diary history and project-specific timelines, rendered as topic-card summaries
-- Responsive navigation and keyboard-operable form controls
+- Home overview with this week’s strip, continue card, and weekly progress list
+- Create a dated diary entry (defaults to today) — opens an always-editable document
+- Default sections: what you worked on, screenshots, next step
+- Optional reflections (decision, went wrong, learned) via **+ Add optional section**
+- Drag-and-drop or upload multiple screenshots, with captions and reorder
+- Debounced autosave to disk via the local app server
+- Chronological diary list (hides untouched blank drafts)
+- Inline edit or delete existing entries
 
 ## Important local-storage note
 
-All projects, entries, and screenshots live in IndexedDB in the current browser profile. There is no server copy.
+Entries and screenshots are written to a `data/` folder in this project (JSON + image files). Any browser hitting the same local server sees the same diary.
 
-Clearing site data, using a different browser profile, or moving to another device will not preserve the diary. Export, import, accounts, and cloud synchronization are intentionally deferred from this version.
+`data/` is gitignored by default. Deleting the folder, or running the app from a different checkout, will not preserve those entries.
 
 ## Requirements
 
@@ -32,7 +31,7 @@ pnpm install
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The root route redirects to `/today`; when the diary is empty, create a project first.
+Open [http://localhost:3000](http://localhost:3000). The root route is Home (weekly progress).
 
 ## Verification
 
@@ -45,39 +44,27 @@ pnpm test:e2e
 pnpm build
 ```
 
-The browser suite verifies the critical journey: create a project, add several topic cards with screenshot evidence, reload the same day, and revisit those topics from Diary.
-
 ## Architecture
 
 ```text
-app/                 Next.js routes and global layout
-components/          Application shell and reusable UI primitives
-domain/              Framework-independent records and topic validation
-features/projects/   Project management and project timelines
-features/diary-day/  The day page, topic cards, and screenshot input
-features/diary/      Cross-project chronological history
-lib/storage/         Repository interfaces and Dexie/IndexedDB implementation
-e2e/                 Persistent browser journeys and visual smoke checks
+app/              Next.js routes and global layout
+components/       Application shell and UI primitives
+domain/           Entry model, intent/content rules, normalization
+features/entry/   Screenshot field
+features/diary/   Chronological list and always-editable entry document
+features/home/    Weekly overview (strip, continue, progress)
+lib/storage/      Repository interfaces, filesystem store, HTTP client
+data/             Local diary files created at runtime
+e2e/              Browser journeys
 ```
 
-Feature components consume typed repository interfaces rather than IndexedDB directly. `createDexieRepositories()` is the current implementation; a future cloud-backed repository can replace it without rewriting domain rules or feature components.
-
-A day's record is its ordered list of topic cards — there is no separate derived summary, so nothing can drift out of sync with its source topics.
-
-## Screenshot handling
-
-JPEG, PNG, and WebP files up to 15 MB are accepted. Small files remain unchanged; larger images are scaled to a maximum 2000-pixel edge and encoded as WebP at 82% quality before being stored locally.
+Feature components talk to typed repositories. The browser uses `createHttpRepositories()` against `/api/*`; the server writes through `createFsStore()`.
 
 ## Intentionally deferred
 
-- Onboarding
-- Authentication and accounts
-- Team collaboration
-- Cloud synchronization
-- Automated Git ingestion
-- AI-assisted reflection
-- Exa-backed research capture
-- Portfolio and case-study timelines
-- Data export and import
+- AI / LLM assistance
+- GitHub, Linear, or other integrations
+- Authentication, teams, analytics
+- Cloud sync and export/import
+- Mood tracking, timers, and project portfolios
 
-The approved product design and implementation plan live under `docs/superpowers/`.

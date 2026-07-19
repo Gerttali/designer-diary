@@ -1,28 +1,12 @@
 import { render, screen } from "@testing-library/react";
 
-import type { RepositoryBundle } from "@/lib/storage/repositories";
-import { RepositoryProvider } from "@/lib/storage/repository-context";
-import { project } from "@/test/fixtures";
-
 import { AppShell } from "./app-shell";
 
-test("offers core navigation and active named projects", async () => {
-  const repositories = {
-    projects: { list: async () => [project()] },
-    close: () => undefined,
-  } as RepositoryBundle;
+test("offers home, new entry and diary navigation", () => {
+  render(<AppShell>Content</AppShell>);
 
-  render(
-    <RepositoryProvider repositories={repositories}>
-      <AppShell>Content</AppShell>
-    </RepositoryProvider>,
-  );
-
-  expect(screen.getByRole("link", { name: "Today" })).toHaveAttribute("href", "/today");
+  expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+  expect(screen.getByRole("link", { name: "New entry" })).toHaveAttribute("href", "/new");
   expect(screen.getByRole("link", { name: "Diary" })).toHaveAttribute("href", "/diary");
-  expect(screen.getByRole("link", { name: "Projects" })).toHaveAttribute("href", "/projects");
-  expect(await screen.findByRole("link", { name: "Profile & Groups" })).toHaveAttribute(
-    "href",
-    "/projects/project-1",
-  );
+  expect(screen.getAllByRole("link", { name: /Dev Diary/ })[0]).toHaveAttribute("href", "/");
 });

@@ -1,5 +1,7 @@
-import { redirect } from "next/navigation";
+"use client";
 
-export default function Home() {
-  redirect("/today");
+import { HomePage } from "@/features/home/home-page";
+
+export default function Page() {
+  return <HomePage />;
 }

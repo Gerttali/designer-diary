@@ -1,10 +1,5 @@
-import { DayPage } from "@/features/diary-day/day-page";
+import { redirect } from "next/navigation";
 
-export default async function TodayPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ entry?: string }>;
-}) {
-  const { entry } = await searchParams;
-  return <DayPage entryId={entry} />;
+export default function TodayPage() {
+  redirect("/new");
 }
