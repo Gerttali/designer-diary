@@ -269,6 +269,26 @@ export function createFsStore(dataRoot = resolveDataRoot()) {
       .sort(newestEntryFirst);
   }
 
+  async function listEntryDocuments(): Promise<MarkdownEntryDocument[]> {
+    await ensureReady();
+    return listEntryDocumentsRaw();
+  }
+
+  async function readEntryAsset(
+    entryId: string,
+    screenshotId: string,
+  ): Promise<Buffer> {
+    await ensureReady();
+    const document = await readEntryDocumentRaw(entryId);
+    const screenshot = document?.screenshots.find(
+      (item) => item.id === screenshotId,
+    );
+    if (!screenshot) throw new Error(`Screenshot not found: ${screenshotId}.`);
+    return readFile(
+      path.join(entryDirectory(entryId), screenshotAssetPath(screenshot)),
+    );
+  }
+
   async function getEntry(id: string): Promise<Entry | undefined> {
     await ensureReady();
     return (await readEntryDocumentRaw(id))?.entry;
@@ -401,6 +421,8 @@ export function createFsStore(dataRoot = resolveDataRoot()) {
     entryDirectory,
     ensureReady,
     listEntries,
+    listEntryDocuments,
+    readEntryAsset,
     getEntry,
     saveEntry,
     removeEntry,
