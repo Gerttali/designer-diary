@@ -13,6 +13,7 @@ const repositoryBundle = (
 ): RepositoryBundle => ({
   entries: {} as RepositoryBundle["entries"],
   screenshots: {} as RepositoryBundle["screenshots"],
+  transfer: {} as RepositoryBundle["transfer"],
   healthcheck,
   close: () => undefined,
 });

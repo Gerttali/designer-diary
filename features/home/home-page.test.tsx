@@ -45,6 +45,11 @@ function createRepositories(
       listByEntry: vi.fn(async () => []),
       remove: vi.fn(async () => undefined),
     },
+    transfer: {
+      exportBundle: vi.fn(async () => new Blob()),
+      analyzeImport: vi.fn(),
+      applyImport: vi.fn(),
+    },
     healthcheck: async () => undefined,
     close: () => undefined,
   };

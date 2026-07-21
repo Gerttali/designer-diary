@@ -101,9 +101,37 @@ export function createHttpRepositories(
     },
   };
 
+  const transfer: RepositoryBundle["transfer"] = {
+    async exportBundle() {
+      const response = await fetch(`${baseUrl}/api/diary/export`);
+      if (!response.ok) throw new Error(await response.text());
+      return response.blob();
+    },
+    async analyzeImport(file) {
+      const form = new FormData();
+      form.append("bundle", file);
+      return parseJson(
+        await fetch(`${baseUrl}/api/diary/import/analyze`, {
+          method: "POST",
+          body: form,
+        }),
+      );
+    },
+    async applyImport(request) {
+      return parseJson(
+        await fetch(`${baseUrl}/api/diary/import/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+        }),
+      );
+    },
+  };
+
   return {
     entries,
     screenshots,
+    transfer,
     async healthcheck() {
       const response = await fetch(`${baseUrl}/api/health`);
       if (!response.ok) {

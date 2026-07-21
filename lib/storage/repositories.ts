@@ -1,5 +1,11 @@
 import type { DiaryScreenshot, Entry } from "@/domain/models";
 
+import type {
+  ApplyImportRequest,
+  ImportAnalysis,
+  ImportResult,
+} from "./bundle-types";
+
 export interface EntryRepository {
   save(entry: Entry): Promise<void>;
   get(id: string): Promise<Entry | undefined>;
@@ -13,9 +19,16 @@ export interface ScreenshotRepository {
   remove(id: string): Promise<void>;
 }
 
+export interface DiaryTransferRepository {
+  exportBundle(): Promise<Blob>;
+  analyzeImport(file: File): Promise<ImportAnalysis>;
+  applyImport(request: ApplyImportRequest): Promise<ImportResult>;
+}
+
 export interface RepositoryBundle {
   entries: EntryRepository;
   screenshots: ScreenshotRepository;
+  transfer: DiaryTransferRepository;
   healthcheck(): Promise<void>;
   close(): void;
 }
