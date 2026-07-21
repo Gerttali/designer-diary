@@ -11,6 +11,7 @@ import {
   DiaryEntryRow,
   type DiaryEntryRowItem,
 } from "./diary-entry-row";
+import { DiaryTransfer } from "./diary-transfer";
 
 type MonthGroup = {
   key: string;
@@ -65,6 +66,7 @@ export function DiaryList() {
   const repositories = useRepositories();
   const [items, setItems] = useState<DiaryEntryRowItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -87,13 +89,19 @@ export function DiaryList() {
     return () => {
       active = false;
     };
-  }, [repositories]);
+  }, [repositories, revision]);
 
   if (loading) return <p role="status">Loading your diary…</p>;
 
+  function refreshAfterImport() {
+    setLoading(true);
+    setRevision((value) => value + 1);
+  }
+
   if (items.length === 0) {
     return (
-      <main className="page">
+      <main className="page diary-archive">
+        <DiaryTransfer onImported={refreshAfterImport} />
         <EmptyState
           title="Your diary is empty"
           description="Write today’s entry — structured fields, no formatting busywork."
@@ -111,6 +119,7 @@ export function DiaryList() {
 
   return (
     <main className="page diary-archive">
+      <DiaryTransfer onImported={refreshAfterImport} />
       <div className="diary-archive__list">
         {groups.map((group, index) => (
           <section aria-labelledby={`month-${group.key}`} key={group.key}>

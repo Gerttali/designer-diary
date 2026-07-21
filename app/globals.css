@@ -1187,6 +1187,180 @@ textarea {
 
 /* Diary archive — Notion-style document list */
 
+.diary-transfer {
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+  margin-bottom: 34px;
+}
+
+.diary-transfer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.diary-transfer__import {
+  display: inline-flex;
+  align-items: center;
+}
+
+.diary-transfer__import input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.diary-transfer__import--disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.diary-transfer > [role="status"],
+.diary-transfer > [role="alert"] {
+  margin: 0;
+  color: var(--muted-strong);
+  font-size: var(--text-label);
+}
+
+.diary-transfer > [role="alert"] {
+  color: var(--danger);
+}
+
+.diary-transfer__review {
+  width: 100%;
+  margin-top: 8px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.diary-transfer__review-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.diary-transfer__review-heading h2 {
+  margin: 5px 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-title-lg);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-snug);
+}
+
+.diary-transfer__cancel {
+  padding: 3px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-strong);
+  cursor: pointer;
+  font-size: var(--text-ui);
+}
+
+.diary-transfer__cancel:hover {
+  color: var(--ink);
+}
+
+.diary-transfer__summary {
+  margin: 10px 0 0;
+  color: var(--muted-strong);
+}
+
+.diary-transfer__conflicts {
+  display: grid;
+  gap: 0;
+  margin-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
+.diary-transfer__apply-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0;
+  color: var(--muted-strong);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-medium);
+}
+
+.diary-transfer__apply-all input,
+.diary-transfer__choices input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.diary-transfer__conflicts fieldset {
+  display: grid;
+  grid-template-columns: minmax(9rem, 0.7fr) minmax(0, 1.7fr);
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 14px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+}
+
+.diary-transfer__conflicts legend {
+  display: grid;
+  float: left;
+  min-width: 0;
+  padding: 0;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-medium);
+}
+
+.diary-transfer__conflicts legend span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diary-transfer__choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 16px;
+}
+
+.diary-transfer__choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-strong);
+  cursor: pointer;
+  font-size: var(--text-ui);
+}
+
+.diary-transfer__warning {
+  margin: 16px 0 0;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in oklab, var(--danger) 18%, var(--border));
+  border-radius: 9px;
+  background: var(--danger-tint);
+  color: var(--danger);
+  font-size: var(--text-ui);
+}
+
+.diary-transfer__confirm {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
 .diary-archive__list {
   display: grid;
   gap: 36px;
@@ -1605,6 +1779,28 @@ textarea {
     gap: 10px;
     margin: 0 -8px;
     padding: 12px 8px;
+  }
+
+  .diary-transfer {
+    justify-items: stretch;
+  }
+
+  .diary-transfer__actions {
+    justify-content: flex-start;
+  }
+
+  .diary-transfer__conflicts fieldset {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .diary-transfer__conflicts legend {
+    float: none;
+  }
+
+  .diary-transfer__choices {
+    display: grid;
+    justify-content: stretch;
   }
 
   .diary-archive__images {
