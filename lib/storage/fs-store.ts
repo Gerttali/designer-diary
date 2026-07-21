@@ -1,45 +1,36 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { normalizeEntry } from "@/domain/entry-rules";
 import type { DiaryScreenshot, Entry } from "@/domain/models";
 
-export type ScreenshotMeta = Omit<DiaryScreenshot, "blob">;
+import { withDiaryWriteLock } from "./diary-lock";
+import {
+  parseEntryMarkdown,
+  screenshotAssetPath,
+  serializeEntryMarkdown,
+  validateStorageId,
+  type MarkdownEntryDocument,
+  type MarkdownScreenshotMeta,
+} from "./markdown-entry";
 
-const ENTRY_SCHEMA_VERSION = 2;
+export type ScreenshotMeta = MarkdownScreenshotMeta;
+
+const LEGACY_ENTRY_SCHEMA_VERSION = 2;
 
 type StoredEntry = Entry & { schemaVersion?: number };
 
 function fromStored(raw: StoredEntry): Entry {
-  const legacy = raw.schemaVersion !== ENTRY_SCHEMA_VERSION;
+  const legacy = raw.schemaVersion !== LEGACY_ENTRY_SCHEMA_VERSION;
   return normalizeEntry(raw, { legacy });
-}
-
-function toStored(entry: Entry): StoredEntry {
-  return { ...normalizeEntry(entry), schemaVersion: ENTRY_SCHEMA_VERSION };
-}
-
-function createWriteQueue() {
-  let chain: Promise<void> = Promise.resolve();
-  return function enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = chain.then(task, task);
-    chain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  };
-}
-
-const writeQueues = new Map<string, ReturnType<typeof createWriteQueue>>();
-
-function getWriteQueue(key: string) {
-  let queue = writeQueues.get(key);
-  if (!queue) {
-    queue = createWriteQueue();
-    writeQueues.set(key, queue);
-  }
-  return queue;
 }
 
 function newestEntryFirst(a: Entry, b: Entry) {
@@ -57,71 +48,266 @@ async function ensureDir(dir: string) {
   await mkdir(dir, { recursive: true });
 }
 
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await readFile(filePath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if ((error as NodeJS.ErrnoException).code === "EISDIR") return true;
+    throw error;
+  }
+}
+
+async function directoryExists(dirPath: string): Promise<boolean> {
+  try {
+    await readdir(dirPath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
   try {
-    const raw = await readFile(filePath, "utf8");
-    return JSON.parse(raw) as T;
+    return JSON.parse(await readFile(filePath, "utf8")) as T;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
     throw error;
   }
 }
 
-async function writeJsonAtomic(filePath: string, value: unknown) {
+async function writeTextAtomic(filePath: string, value: string) {
   await ensureDir(path.dirname(filePath));
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
-  await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  await writeFile(tempPath, value, "utf8");
   await rename(tempPath, filePath);
 }
 
-export function createFsStore(dataRoot = resolveDataRoot()) {
-  const entriesPath = path.join(dataRoot, "entries.json");
-  const screenshotsPath = path.join(dataRoot, "screenshots.json");
-  const filesDir = path.join(dataRoot, "files");
-  const enqueueEntriesWrite = getWriteQueue(`${dataRoot}::entries`);
-  const enqueueScreenshotsWrite = getWriteQueue(`${dataRoot}::screenshots`);
+function temporaryName(id: string, suffix: "tmp" | "bak") {
+  return `.${id}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.${suffix}`;
+}
 
-  async function listStoredEntries(): Promise<StoredEntry[]> {
-    return readJsonFile<StoredEntry[]>(entriesPath, []);
+export function createFsStore(dataRoot = resolveDataRoot()) {
+  const entriesDir = path.join(dataRoot, "entries");
+  const legacyEntriesPath = path.join(dataRoot, "entries.json");
+  const legacyScreenshotsPath = path.join(dataRoot, "screenshots.json");
+  const legacyFilesDir = path.join(dataRoot, "files");
+  let readyPromise: Promise<void> | undefined;
+
+  function entryDirectory(id: string) {
+    validateStorageId(id);
+    return path.join(entriesDir, id);
+  }
+
+  function entryMarkdownPath(id: string) {
+    return path.join(entryDirectory(id), "entry.md");
+  }
+
+  async function readEntryDocumentRaw(
+    id: string,
+  ): Promise<MarkdownEntryDocument | undefined> {
+    try {
+      return parseEntryMarkdown(await readFile(entryMarkdownPath(id), "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+
+  async function listEntryIdsRaw(): Promise<string[]> {
+    const items = await readdir(entriesDir, { withFileTypes: true });
+    return items
+      .filter((item) => item.isDirectory() && !item.name.startsWith("."))
+      .map((item) => {
+        validateStorageId(item.name);
+        return item.name;
+      })
+      .sort();
+  }
+
+  async function listEntryDocumentsRaw(): Promise<MarkdownEntryDocument[]> {
+    return Promise.all(
+      (await listEntryIdsRaw()).map(async (id) => {
+        const document = await readEntryDocumentRaw(id);
+        if (!document) throw new Error(`Entry ${id} is missing entry.md.`);
+        if (document.entry.id !== id) {
+          throw new Error(`Entry directory ${id} does not match its Markdown id.`);
+        }
+        return document;
+      }),
+    );
+  }
+
+  async function writeEntrySnapshotAtomic(
+    document: MarkdownEntryDocument,
+    changedAssets: ReadonlyMap<string, Uint8Array> = new Map(),
+  ): Promise<void> {
+    const id = document.entry.id;
+    const liveDir = entryDirectory(id);
+    const tempDir = path.join(entriesDir, temporaryName(id, "tmp"));
+    const backupDir = path.join(entriesDir, temporaryName(id, "bak"));
+    const tempAssets = path.join(tempDir, "assets");
+    let movedOriginal = false;
+    let installed = false;
+
+    await ensureDir(tempAssets);
+    try {
+      const liveAssets = path.join(liveDir, "assets");
+      if (await directoryExists(liveAssets)) {
+        await cp(liveAssets, tempAssets, { recursive: true, force: true });
+      }
+
+      for (const screenshot of document.screenshots) {
+        const bytes = changedAssets.get(screenshot.id);
+        if (bytes) {
+          await writeFile(
+            path.join(tempDir, screenshotAssetPath(screenshot)),
+            bytes,
+          );
+        }
+      }
+
+      const expectedAssets = new Set(
+        document.screenshots.map((item) => path.basename(screenshotAssetPath(item))),
+      );
+      for (const asset of await readdir(tempAssets, { withFileTypes: true })) {
+        if (!asset.isFile() || !expectedAssets.has(asset.name)) {
+          await rm(path.join(tempAssets, asset.name), { recursive: true, force: true });
+        }
+      }
+      for (const expected of expectedAssets) {
+        if (!(await pathExists(path.join(tempAssets, expected)))) {
+          throw new Error(`Screenshot asset is missing: ${expected}.`);
+        }
+      }
+
+      const markdown = serializeEntryMarkdown(document);
+      await writeTextAtomic(path.join(tempDir, "entry.md"), markdown);
+      const verified = parseEntryMarkdown(
+        await readFile(path.join(tempDir, "entry.md"), "utf8"),
+      );
+      if (verified.entry.id !== id) throw new Error("Entry verification failed.");
+
+      if (await directoryExists(liveDir)) {
+        await rename(liveDir, backupDir);
+        movedOriginal = true;
+      }
+      await rename(tempDir, liveDir);
+      installed = true;
+      if (movedOriginal) await rm(backupDir, { recursive: true, force: true });
+    } catch (error) {
+      if (installed) await rm(liveDir, { recursive: true, force: true });
+      if (movedOriginal && (await directoryExists(backupDir))) {
+        await rename(backupDir, liveDir);
+      }
+      throw error;
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+      if (!movedOriginal || installed) {
+        await rm(backupDir, { recursive: true, force: true });
+      }
+    }
+  }
+
+  async function migrateLegacyData(): Promise<void> {
+    const storedEntries = await readJsonFile<StoredEntry[]>(legacyEntriesPath, []);
+    if (storedEntries.length === 0) return;
+    const screenshotRecords = await readJsonFile<ScreenshotMeta[]>(
+      legacyScreenshotsPath,
+      [],
+    );
+
+    for (const raw of storedEntries) {
+      const entry = fromStored(raw);
+      validateStorageId(entry.id);
+      if (await directoryExists(entryDirectory(entry.id))) continue;
+
+      const screenshots = screenshotRecords
+        .filter((item) => item.entryId === entry.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const assets = new Map<string, Uint8Array>();
+      for (const screenshot of screenshots) {
+        assets.set(screenshot.id, await readFile(path.join(legacyFilesDir, screenshot.id)));
+      }
+      const document: MarkdownEntryDocument = {
+        entry,
+        screenshots,
+        unknownFrontMatter: {},
+      };
+      await writeEntrySnapshotAtomic(document, assets);
+
+      const verified = await readEntryDocumentRaw(entry.id);
+      if (!verified || JSON.stringify(verified.entry) !== JSON.stringify(entry)) {
+        await rm(entryDirectory(entry.id), { recursive: true, force: true });
+        throw new Error(`Legacy entry migration verification failed: ${entry.id}.`);
+      }
+    }
+  }
+
+  async function ensureReady(): Promise<void> {
+    if (!readyPromise) {
+      readyPromise = (async () => {
+        await ensureDir(dataRoot);
+        await ensureDir(entriesDir);
+        await withDiaryWriteLock(dataRoot, migrateLegacyData);
+      })();
+    }
+    try {
+      await readyPromise;
+    } catch (error) {
+      readyPromise = undefined;
+      throw error;
+    }
   }
 
   async function listEntries(): Promise<Entry[]> {
-    const entries = (await listStoredEntries()).map(fromStored);
-    return [...entries].sort(newestEntryFirst);
+    await ensureReady();
+    return (await listEntryDocumentsRaw())
+      .map((document) => document.entry)
+      .sort(newestEntryFirst);
   }
 
   async function getEntry(id: string): Promise<Entry | undefined> {
-    return (await listEntries()).find((entry) => entry.id === id);
+    await ensureReady();
+    return (await readEntryDocumentRaw(id))?.entry;
   }
 
   async function saveEntry(entry: Entry): Promise<void> {
-    await enqueueEntriesWrite(async () => {
-      const entries = await listStoredEntries();
-      const stored = toStored(entry);
-      const index = entries.findIndex((item) => item.id === entry.id);
-      if (index >= 0) entries[index] = stored;
-      else entries.push(stored);
-      await writeJsonAtomic(entriesPath, entries);
+    await ensureReady();
+    await withDiaryWriteLock(dataRoot, async () => {
+      const current = await readEntryDocumentRaw(entry.id);
+      await writeEntrySnapshotAtomic({
+        entry: normalizeEntry(entry),
+        screenshots: current?.screenshots ?? [],
+        unknownFrontMatter: current?.unknownFrontMatter ?? {},
+      });
     });
   }
 
   async function listScreenshotMeta(): Promise<ScreenshotMeta[]> {
-    return readJsonFile<ScreenshotMeta[]>(screenshotsPath, []);
+    await ensureReady();
+    return (await listEntryDocumentsRaw()).flatMap(
+      (document) => document.screenshots,
+    );
   }
 
-  async function listScreenshotMetaByEntry(entryId: string): Promise<ScreenshotMeta[]> {
-    const records = await listScreenshotMeta();
-    return records
-      .filter((item) => item.entryId === entryId)
-      .sort((a, b) => a.sortOrder - b.sortOrder);
+  async function listScreenshotMetaByEntry(
+    entryId: string,
+  ): Promise<ScreenshotMeta[]> {
+    await ensureReady();
+    const document = await readEntryDocumentRaw(entryId);
+    return [...(document?.screenshots ?? [])].sort(
+      (a, b) => a.sortOrder - b.sortOrder,
+    );
   }
 
   async function saveScreenshot(screenshot: DiaryScreenshot): Promise<void> {
-    await enqueueScreenshotsWrite(async () => {
-      await ensureDir(filesDir);
-      const buffer = Buffer.from(await screenshot.blob.arrayBuffer());
-      await writeFile(path.join(filesDir, screenshot.id), buffer);
-
+    await ensureReady();
+    await withDiaryWriteLock(dataRoot, async () => {
+      const document = await readEntryDocumentRaw(screenshot.entryId);
+      if (!document) throw new Error(`Entry not found: ${screenshot.entryId}.`);
       const meta: ScreenshotMeta = {
         id: screenshot.id,
         entryId: screenshot.entryId,
@@ -130,17 +316,35 @@ export function createFsStore(dataRoot = resolveDataRoot()) {
         sortOrder: screenshot.sortOrder,
         createdAt: screenshot.createdAt,
       };
-      const records = await listScreenshotMeta();
-      const index = records.findIndex((item) => item.id === meta.id);
-      if (index >= 0) records[index] = meta;
-      else records.push(meta);
-      await writeJsonAtomic(screenshotsPath, records);
+      const index = document.screenshots.findIndex((item) => item.id === meta.id);
+      if (index >= 0) document.screenshots[index] = meta;
+      else document.screenshots.push(meta);
+      const bytes = new Uint8Array(await screenshot.blob.arrayBuffer());
+      await writeEntrySnapshotAtomic(document, new Map([[meta.id, bytes]]));
     });
   }
 
-  async function readScreenshotBlob(id: string, mimeType: string): Promise<Blob | undefined> {
+  async function findScreenshot(
+    id: string,
+  ): Promise<{ document: MarkdownEntryDocument; meta: ScreenshotMeta } | undefined> {
+    for (const document of await listEntryDocumentsRaw()) {
+      const meta = document.screenshots.find((item) => item.id === id);
+      if (meta) return { document, meta };
+    }
+    return undefined;
+  }
+
+  async function readScreenshotBlob(
+    id: string,
+    mimeType: string,
+  ): Promise<Blob | undefined> {
+    await ensureReady();
+    const found = await findScreenshot(id);
+    if (!found) return undefined;
     try {
-      const buffer = await readFile(path.join(filesDir, id));
+      const buffer = await readFile(
+        path.join(entryDirectory(found.meta.entryId), screenshotAssetPath(found.meta)),
+      );
       return new Blob([buffer], { type: mimeType });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
@@ -151,11 +355,16 @@ export function createFsStore(dataRoot = resolveDataRoot()) {
   async function readScreenshotFile(
     id: string,
   ): Promise<{ buffer: Buffer; mimeType: string } | undefined> {
-    const meta = (await listScreenshotMeta()).find((item) => item.id === id);
-    if (!meta) return undefined;
+    await ensureReady();
+    const found = await findScreenshot(id);
+    if (!found) return undefined;
     try {
-      const buffer = await readFile(path.join(filesDir, id));
-      return { buffer, mimeType: meta.mimeType };
+      return {
+        buffer: await readFile(
+          path.join(entryDirectory(found.meta.entryId), screenshotAssetPath(found.meta)),
+        ),
+        mimeType: found.meta.mimeType,
+      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
@@ -163,48 +372,34 @@ export function createFsStore(dataRoot = resolveDataRoot()) {
   }
 
   async function removeScreenshot(id: string): Promise<void> {
-    await enqueueScreenshotsWrite(async () => {
-      const records = await listScreenshotMeta();
-      await writeJsonAtomic(
-        screenshotsPath,
-        records.filter((item) => item.id !== id),
+    await ensureReady();
+    await withDiaryWriteLock(dataRoot, async () => {
+      const found = await findScreenshot(id);
+      if (!found) return;
+      found.document.screenshots = found.document.screenshots.filter(
+        (item) => item.id !== id,
       );
-      await rm(path.join(filesDir, id), { force: true });
+      await writeEntrySnapshotAtomic(found.document);
     });
   }
 
   async function removeEntry(id: string): Promise<void> {
-    await enqueueEntriesWrite(async () => {
-      const entries = await listStoredEntries();
-      await writeJsonAtomic(
-        entriesPath,
-        entries.filter((item) => item.id !== id),
-      );
-    });
-
-    await enqueueScreenshotsWrite(async () => {
-      const records = await listScreenshotMeta();
-      const remaining: ScreenshotMeta[] = [];
-      for (const record of records) {
-        if (record.entryId === id) {
-          await rm(path.join(filesDir, record.id), { force: true });
-        } else {
-          remaining.push(record);
-        }
-      }
-      await writeJsonAtomic(screenshotsPath, remaining);
+    await ensureReady();
+    await withDiaryWriteLock(dataRoot, async () => {
+      await rm(entryDirectory(id), { recursive: true, force: true });
     });
   }
 
   async function healthcheck(): Promise<void> {
-    await ensureDir(dataRoot);
-    await ensureDir(filesDir);
-    await listEntries();
-    await listScreenshotMeta();
+    await ensureReady();
+    await listEntryDocumentsRaw();
   }
 
   return {
     dataRoot,
+    entriesDir,
+    entryDirectory,
+    ensureReady,
     listEntries,
     getEntry,
     saveEntry,
