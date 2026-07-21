@@ -94,7 +94,6 @@ export function DiaryList() {
   if (loading) return <p role="status">Loading your diary…</p>;
 
   function refreshAfterImport() {
-    setLoading(true);
     setRevision((value) => value + 1);
   }
 

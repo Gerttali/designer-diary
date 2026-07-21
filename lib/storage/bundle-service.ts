@@ -429,6 +429,9 @@ export function createDiaryBundleService(
   }
 
   async function applyImport(request: ApplyImportRequest): Promise<ImportResult> {
+    // API analysis and apply are separate requests, so this store may be fresh.
+    // Complete migration/readiness before taking the transaction lock below.
+    await store.ensureReady();
     validateStorageId(request.planToken);
     const planDir = path.join(store.dataRoot, ".imports", request.planToken);
     const plan = await readStoredPlan(planDir);

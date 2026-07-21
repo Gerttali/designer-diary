@@ -12,10 +12,10 @@ export default function NewEntryPage() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [draft] = useState(() => createBlankEntry());
 
   useEffect(() => {
     let cancelled = false;
-    const draft = createBlankEntry();
 
     void repositories.entries
       .save(draft)
@@ -35,7 +35,7 @@ export default function NewEntryPage() {
     return () => {
       cancelled = true;
     };
-  }, [repositories, router, attempt]);
+  }, [repositories, router, attempt, draft]);
 
   if (error) {
     return (

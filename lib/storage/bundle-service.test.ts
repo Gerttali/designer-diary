@@ -183,13 +183,15 @@ test("applies new entries and consumes the import plan", async () => {
   await source.saveScreenshot(screenshot());
   const bundle = await createDiaryBundleService(source).exportBundle();
   const target = await tempStore();
-  const service = createDiaryBundleService(target, {
+  const analysisService = createDiaryBundleService(target, {
     createToken: () => "apply-new",
   });
-  const analysis = await service.analyzeImport(bundle);
+  const analysis = await analysisService.analyzeImport(bundle);
+  // API analysis and application are separate requests with fresh services.
+  const applyService = createDiaryBundleService(createFsStore(target.dataRoot));
 
   await expect(
-    service.applyImport({ planToken: analysis.planToken, resolutions: {} }),
+    applyService.applyImport({ planToken: analysis.planToken, resolutions: {} }),
   ).resolves.toEqual({
     imported: 1,
     replaced: 0,
@@ -202,7 +204,7 @@ test("applies new entries and consumes the import plan", async () => {
   );
 
   await expect(
-    service.applyImport({ planToken: analysis.planToken, resolutions: {} }),
+    applyService.applyImport({ planToken: analysis.planToken, resolutions: {} }),
   ).rejects.toThrow(/already been used/i);
 });
 

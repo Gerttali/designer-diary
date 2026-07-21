@@ -7,7 +7,9 @@ test("renders the new-entry UI without a framework error overlay", async ({
   await expect(page).toHaveURL(/\/diary\/.+/);
 
   await expect(page.locator("body")).toContainText("Dev Diary");
-  await expect(page.getByLabel("What did you work on?")).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "What did you work on?" }),
+  ).toBeVisible();
   await expect(
     page.locator(
       "[data-nextjs-dialog], .vite-error-overlay, #webpack-dev-server-client-overlay",
@@ -26,6 +28,8 @@ test("keeps the diary shell usable on a small screen", async ({ page }) => {
   await expect(page).toHaveURL(/\/diary\/.+/);
 
   await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible();
-  await expect(page.getByLabel("What did you work on?")).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "What did you work on?" }),
+  ).toBeVisible();
   await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
 });
