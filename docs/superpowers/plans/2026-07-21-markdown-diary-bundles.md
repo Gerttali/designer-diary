@@ -8,6 +8,13 @@
 
 **Tech Stack:** Next.js 16 App Router, TypeScript 6, React 19, Node filesystem APIs, `yaml`, `fflate`, Vitest, Testing Library, Playwright.
 
+## Delivery Milestones
+
+- **Milestone 1 — Portable workflow:** Tasks 1–3, Task 4's usable conflict application, Tasks 5–7. This milestone delivers Markdown storage, legacy migration, ZIP transfer, conflict choices, UI, and end-to-end restoration. Import uses server-owned opaque plan tokens, validates the archive before writes, and performs coordinated directory swaps with same-process rollback, but does not yet promise expiry/digest binding, durable journals, or crash recovery.
+- **Milestone 2 — Hardened reliability and security:** Task 8. This milestone preserves bundle format version `1` while adding digest-bound expiring tokens, durable transaction journals, interrupted-import recovery, rename-boundary failure injection, and expanded hostile-archive checks.
+
+Before implementing ZIP extraction in Milestone 1, inspect `fflate`'s official documentation and source to determine whether `unzipSync()` can enforce aggregate and per-entry expanded-size limits before allocating/decompressing output. If it cannot, use central-directory preflight parsing or a bounded streaming reader; never call `unzipSync()` on an untrusted archive before this preflight passes.
+
 ## Global Constraints
 
 - Bundle format version is exactly `1`.
@@ -251,7 +258,7 @@ git commit -m "feat: store diary entries as markdown"
 
 ---
 
-### Task 3: ZIP Export and Safe Import Analysis
+### Task 3 (Milestone 1): ZIP Export and Validated Import Analysis
 
 **Files:**
 - Create: `lib/storage/bundle-types.ts`
@@ -282,7 +289,7 @@ export interface ApplyImportRequest {
 export interface ImportResult { imported: number; replaced: number; kept: number; copied: number; }
 ```
 
-Tests must unzip an export and assert the exact manifest and file tree. Create hostile ZIP fixtures for `../escape`, `/absolute`, duplicate normalized paths, too many files, excessive expanded bytes, unsupported version, duplicate IDs, malformed Markdown, and missing screenshots.
+Tests must unzip an export and assert the exact manifest and file tree. Create invalid ZIP fixtures for `../escape`, `/absolute`, duplicate normalized paths, declared per-file/aggregate expanded sizes above the Milestone 1 limits, unsupported versions, duplicate IDs, malformed Markdown, and missing screenshots. Additional compression-ratio, header inconsistency, symbolic-link, and parser-adversarial cases belong to Milestone 2.
 
 - [ ] **Step 2: Run bundle tests and confirm RED**
 
@@ -306,9 +313,9 @@ export function createDiaryBundleService(store: FsStore): DiaryBundleService;
 
 Build a `Record<string, Uint8Array>` for `fflate.zipSync`, placing UTF-8 `manifest.json` and stable sorted `entries/...` paths. Read the snapshot while holding the shared diary lock. Set `appVersion` from `package.json`, `exportedAt` from an injectable clock in tests, and `entryCount` from discovered Markdown entries.
 
-- [ ] **Step 4: Implement guarded staging and analysis**
+- [ ] **Step 4: Verify extraction safety, then implement guarded staging and analysis**
 
-Before `unzipSync`, inspect ZIP headers and reject encrypted records, unsupported compression, symlink external attributes, excessive compressed size, file count, per-file expanded size, total expanded size, NUL bytes, backslashes, absolute paths, traversal segments, and normalized collisions. Use constants with tests: 2,000 files, 25 MiB per file, 250 MiB expanded total, 100 MiB upload.
+Record the finding from official `fflate` documentation/source in a code comment and the task commit. If `unzipSync()` cannot enforce limits before allocation, preflight the ZIP central directory before calling it. Reject excessive upload size, file count, declared per-file expanded size, declared total expanded size, NUL bytes, backslashes, absolute paths, traversal segments, and normalized collisions. Use constants with tests: 2,000 files, 25 MiB per file, 250 MiB expanded total, 100 MiB upload.
 
 Write validated bytes to `data/.imports/<token>/`, calculate a SHA-256 digest, parse all entry documents, validate every declared asset and count, and save a server-owned `plan.json` containing digest, creation time, staged IDs, and the live conflicting IDs. Generate the token with `crypto.randomUUID()`; never accept client paths.
 
@@ -327,7 +334,7 @@ git commit -m "feat: export and analyze diary bundles"
 
 ---
 
-### Task 4: Transactional Import, Rollback, and Recovery
+### Task 4 (Milestone 1): Conflict Application with Coordinated Rollback
 
 **Files:**
 - Modify: `lib/storage/bundle-service.ts`
@@ -337,11 +344,11 @@ git commit -m "feat: export and analyze diary bundles"
 
 **Interfaces:**
 - Consumes: the staged plan from Task 3 and `ConflictResolution` map.
-- Produces: working `applyImport` and `recoverInterruptedImport`.
+- Produces: working `applyImport` with same-process rollback. Durable journaling and interrupted-process recovery are deferred to Task 8.
 
 - [ ] **Step 1: Write failing conflict and rollback tests**
 
-Cover new entries, each resolution, mixed resolutions, copied ID/reference rewrites, missing resolution rejection, changed live conflicts, consumed/expired plan rejection, failure at every rename boundary, and recovery from a seeded transaction journal:
+Cover new entries, each resolution, mixed resolutions, copied ID/reference rewrites, missing resolution rejection, changed live conflicts, consumed plan rejection, and rollback when an apply operation fails:
 
 ```ts
 test("rolls back all entries when the second live swap fails", async () => {
@@ -360,50 +367,30 @@ Run: `pnpm test -- lib/storage/bundle-service.test.ts -t "import|rollback|recove
 
 Expected: FAIL because application and recovery are not implemented.
 
-- [ ] **Step 3: Implement immutable plan verification and copy rewriting**
+- [ ] **Step 3: Implement server-owned plan verification and copy rewriting**
 
-Load only `data/.imports/<validated-token>/plan.json`, enforce a 30-minute expiry and unused state, recompute the staged digest, require one valid resolution per conflict, and compare current conflicting IDs to those analyzed. For copy, generate IDs server-side, rename the entry directory and every asset, update entry/screenshot IDs, metadata paths, and Markdown links through the codec.
+Load only `data/.imports/<validated-token>/plan.json`, enforce unused state, require one valid resolution per conflict, and compare current conflicting IDs to those analyzed. For copy, generate IDs server-side, rename the entry directory and every asset, update entry/screenshot IDs, metadata paths, and Markdown links through the codec. Digest binding and expiry are added in Task 8 without changing the HTTP contract.
 
-- [ ] **Step 4: Implement journaled atomic swaps**
+- [ ] **Step 4: Implement coordinated swaps with rollback**
 
-Write `data/.transactions/<transaction-id>/journal.json` before live changes:
+Under the diary lock, prepare every final entry directory, move originals to a transaction-local backup directory, install staged directories, and read back all live entries/assets. Track completed moves in memory. On error, remove installed directories and restore originals in reverse order before releasing the lock. Consume the plan only after successful read-back. Task 8 makes this state durable across process interruption.
 
-```ts
-interface TransactionJournal {
-  state: "prepared" | "swapping" | "committed";
-  operations: Array<{
-    entryId: string;
-    livePath: string;
-    stagedPath: string;
-    backupPath: string;
-    hadOriginal: boolean;
-    installed: boolean;
-  }>;
-}
-```
-
-Persist the journal atomically after each rename. Under the diary lock, rename originals to backup, staged directories to live, read back all live entries/assets, mark committed, then delete backups and consume the plan. On error, remove installed directories, restore originals in reverse order, verify the pre-state, and retain the journal only when rollback itself cannot finish.
-
-- [ ] **Step 5: Implement startup recovery**
-
-For every non-committed journal, run the same idempotent reverse restoration before migration or reads. For committed journals, finish safe cleanup. Reject journal paths that do not resolve beneath the expected transaction, entry, or backup roots.
-
-- [ ] **Step 6: Run transaction and store suites**
+- [ ] **Step 5: Run conflict, rollback, and store suites**
 
 Run: `pnpm test -- lib/storage/bundle-service.test.ts lib/storage/fs-store.test.ts`
 
 Expected: PASS, including failure injection and recovery.
 
-- [ ] **Step 7: Commit transactional import**
+- [ ] **Step 6: Commit Milestone 1 import application**
 
 ```bash
 git add lib/storage/bundle-service.ts lib/storage/bundle-service.test.ts lib/storage/fs-store.ts lib/storage/fs-store.test.ts
-git commit -m "feat: import diary bundles transactionally"
+git commit -m "feat: apply diary bundle conflicts"
 ```
 
 ---
 
-### Task 5: Transfer Repository and API Routes
+### Task 5 (Milestone 1): Transfer Repository and API Routes
 
 **Files:**
 - Modify: `lib/storage/repositories.ts`
@@ -476,7 +463,7 @@ git commit -m "feat: expose diary bundle transfer API"
 
 ---
 
-### Task 6: Diary Import and Export Controls
+### Task 6 (Milestone 1): Diary Import and Export Controls
 
 **Files:**
 - Create: `features/diary/diary-transfer.tsx`
@@ -532,7 +519,7 @@ git commit -m "feat: add diary import and export controls"
 
 ---
 
-### Task 7: End-to-End Portability, Documentation, and Final Verification
+### Task 7 (Milestone 1): End-to-End Portability, Documentation, and Milestone Verification
 
 **Files:**
 - Modify: `e2e/critical-flow.spec.ts`
@@ -596,3 +583,78 @@ git add e2e/critical-flow.spec.ts README.md
 git commit -m "test: verify portable markdown diary bundles"
 ```
 
+---
+
+### Task 8 (Milestone 2): Harden Import Plans, Transactions, and Archive Validation
+
+**Files:**
+- Modify: `lib/storage/bundle-service.ts`
+- Modify: `lib/storage/fs-store.ts`
+- Test: `lib/storage/bundle-service.test.ts`
+- Test: `lib/storage/fs-store.test.ts`
+- Modify: `README.md`
+
+**Interfaces:**
+- Consumes: the Milestone 1 bundle version `1`, opaque plan-token API, and coordinated swap implementation.
+- Produces: digest-bound 30-minute plan tokens, durable transaction recovery, systematic rename failure coverage, and hardened ZIP preflight without changing the public bundle layout or conflict API.
+
+- [ ] **Step 1: Write failing digest, expiry, journal, and hostile-archive tests**
+
+Add tests proving altered staged bytes, expired tokens, reused tokens, symbolic links, encrypted records, inconsistent central/local headers, extreme compression ratios, overlapping entries, unsupported compression, excessive file counts, and deceptive declared sizes are rejected. Parameterize filesystem operations so every original-to-backup, staged-to-live, cleanup, and restore rename can fail in turn; assert exact pre-import bytes after rollback. Seed prepared, swapping, and committed journals and assert idempotent startup recovery.
+
+- [ ] **Step 2: Run hardening tests and confirm RED**
+
+Run: `pnpm test -- lib/storage/bundle-service.test.ts lib/storage/fs-store.test.ts`
+
+Expected: the new digest, expiry, journal recovery, failure-injection, and hostile-archive cases FAIL for their intended missing behavior.
+
+- [ ] **Step 3: Bind plans to content digests and expiry**
+
+Store a SHA-256 digest, `createdAt`, `expiresAt` set to 30 minutes later, and consumed state in server-owned plan metadata. Recompute the digest immediately before apply. Reject altered, expired, or consumed plans with stable error codes while retaining the existing opaque `planToken` request shape.
+
+- [ ] **Step 4: Add durable transaction journals and recovery**
+
+Persist atomically after each transition:
+
+```ts
+interface TransactionJournal {
+  state: "prepared" | "swapping" | "committed";
+  operations: Array<{
+    entryId: string;
+    livePath: string;
+    stagedPath: string;
+    backupPath: string;
+    hadOriginal: boolean;
+    installed: boolean;
+  }>;
+}
+```
+
+Before migration or ordinary reads, restore non-committed journals in reverse order and finish cleanup for committed journals. Validate every recorded path against its expected root before acting.
+
+- [ ] **Step 5: Harden ZIP preflight**
+
+Extend the Milestone 1 preflight/parser so all new hostile fixtures fail before asset extraction or unbounded allocation. Cross-check local headers with central-directory metadata and enforce supported methods, encryption flags, Unix file types, compression ratio, non-overlap, CRC/read-back checks, file count, compressed upload, individual expansion, and aggregate expansion limits.
+
+- [ ] **Step 6: Run full verification**
+
+Run:
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:e2e
+pnpm build
+```
+
+Expected: every command exits `0` with the bundle still at format version `1`.
+
+- [ ] **Step 7: Document and commit Milestone 2**
+
+Document token expiry and crash recovery in `README.md`, then commit:
+
+```bash
+git add lib/storage/bundle-service.ts lib/storage/bundle-service.test.ts lib/storage/fs-store.ts lib/storage/fs-store.test.ts README.md
+git commit -m "feat: harden diary bundle imports"
+```
