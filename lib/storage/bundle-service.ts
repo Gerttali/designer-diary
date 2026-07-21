@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  rename as renameFs,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -55,7 +63,9 @@ interface StoredImportPlan {
 export interface BundleServiceOptions {
   now?: () => Date;
   createToken?: () => string;
+  createId?: () => string;
   unzip?: (bytes: Uint8Array, options?: UnzipOptions) => UnzippedFiles;
+  rename?: typeof renameFs;
 }
 
 export interface DiaryBundleService {
@@ -68,6 +78,20 @@ interface CentralEntry {
   name: string;
   compressedSize: number;
   expandedSize: number;
+}
+
+interface PreparedOperation {
+  sourceEntryId: string;
+  finalEntryId: string;
+  preparedPath: string;
+  resolution: "new" | "replace" | "copy";
+}
+
+interface AppliedOperation extends PreparedOperation {
+  livePath: string;
+  backupPath: string;
+  hadOriginal: boolean;
+  installed: boolean;
 }
 
 function invalid(message: string): BundleError {
@@ -274,13 +298,52 @@ function parseBundleEntries(
   };
 }
 
+async function directoryExists(directory: string): Promise<boolean> {
+  try {
+    await readdir(directory);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function readStoredPlan(planDir: string): Promise<StoredImportPlan> {
+  let value: unknown;
+  try {
+    value = JSON.parse(await readFile(path.join(planDir, "plan.json"), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw invalid("Import plan was not found.");
+    }
+    throw error;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid("Import plan is malformed.");
+  }
+  return value as StoredImportPlan;
+}
+
+async function writeStoredPlan(
+  planDir: string,
+  plan: StoredImportPlan,
+): Promise<void> {
+  await writeFile(
+    path.join(planDir, "plan.json"),
+    `${JSON.stringify(plan, null, 2)}\n`,
+    "utf8",
+  );
+}
+
 export function createDiaryBundleService(
   store: FsStore,
   options: BundleServiceOptions = {},
 ): DiaryBundleService {
   const now = options.now ?? (() => new Date());
   const createToken = options.createToken ?? randomUUID;
+  const createId = options.createId ?? randomUUID;
   const unzip = options.unzip ?? unzipSync;
+  const rename = options.rename ?? renameFs;
 
   async function exportBundle(): Promise<Uint8Array> {
     await store.ensureReady();
@@ -365,8 +428,191 @@ export function createDiaryBundleService(
     };
   }
 
-  async function applyImport(_request: ApplyImportRequest): Promise<ImportResult> {
-    throw new Error("Import application is implemented in Milestone 1 Task 4.");
+  async function applyImport(request: ApplyImportRequest): Promise<ImportResult> {
+    validateStorageId(request.planToken);
+    const planDir = path.join(store.dataRoot, ".imports", request.planToken);
+    const plan = await readStoredPlan(planDir);
+    if (plan.planToken !== request.planToken) throw invalid("Import plan token does not match.");
+    if (plan.consumed) throw invalid("This import plan has already been used.");
+
+    const conflictIds = new Set(plan.conflicts.map((item) => item.entryId));
+    for (const conflict of plan.conflicts) {
+      const resolution = request.resolutions[conflict.entryId];
+      if (!resolution) {
+        throw invalid(`A resolution is required for ${conflict.entryId}.`);
+      }
+      if (!(["replace", "keep", "copy"] as const).includes(resolution)) {
+        throw invalid(`Invalid conflict resolution for ${conflict.entryId}.`);
+      }
+    }
+    for (const key of Object.keys(request.resolutions)) {
+      if (!conflictIds.has(key)) throw invalid(`Unexpected conflict resolution: ${key}.`);
+    }
+
+    const preparedRoot = path.join(planDir, "prepared");
+    const backupRoot = path.join(planDir, "backup");
+    await rm(preparedRoot, { recursive: true, force: true });
+    await mkdir(preparedRoot, { recursive: true });
+    const operations: PreparedOperation[] = [];
+    const reservedIds = new Set(plan.entryIds);
+
+    for (const sourceEntryId of plan.entryIds) {
+      validateStorageId(sourceEntryId);
+      const resolution = conflictIds.has(sourceEntryId)
+        ? request.resolutions[sourceEntryId]!
+        : "new";
+      if (resolution === "keep") continue;
+
+      const stagedPath = path.join(planDir, "entries", sourceEntryId);
+      if (!(await directoryExists(stagedPath))) {
+        throw invalid(`Staged entry is missing: ${sourceEntryId}.`);
+      }
+
+      if (resolution !== "copy") {
+        const preparedPath = path.join(preparedRoot, sourceEntryId);
+        await cp(stagedPath, preparedPath, { recursive: true, force: true });
+        operations.push({
+          sourceEntryId,
+          finalEntryId: sourceEntryId,
+          preparedPath,
+          resolution,
+        });
+        continue;
+      }
+
+      const original = parseEntryMarkdown(
+        await readFile(path.join(stagedPath, "entry.md"), "utf8"),
+      );
+      let finalEntryId = createId();
+      validateStorageId(finalEntryId);
+      while (reservedIds.has(finalEntryId) || (await store.getEntry(finalEntryId))) {
+        finalEntryId = createId();
+        validateStorageId(finalEntryId);
+      }
+      reservedIds.add(finalEntryId);
+
+      const screenshotIds = new Set<string>();
+      const copiedScreenshots = [];
+      for (const screenshot of original.screenshots) {
+        let id = createId();
+        validateStorageId(id);
+        while (
+          reservedIds.has(id) ||
+          screenshotIds.has(id) ||
+          (await store.readScreenshotFile(id))
+        ) {
+          id = createId();
+          validateStorageId(id);
+        }
+        screenshotIds.add(id);
+        copiedScreenshots.push({ ...screenshot, id, entryId: finalEntryId });
+      }
+      const copiedDocument: MarkdownEntryDocument = {
+        entry: { ...original.entry, id: finalEntryId },
+        screenshots: copiedScreenshots,
+        unknownFrontMatter: original.unknownFrontMatter,
+      };
+      const preparedPath = path.join(preparedRoot, finalEntryId);
+      await mkdir(path.join(preparedPath, "assets"), { recursive: true });
+      for (let index = 0; index < original.screenshots.length; index += 1) {
+        const sourceScreenshot = original.screenshots[index]!;
+        const copiedScreenshot = copiedScreenshots[index]!;
+        await cp(
+          path.join(stagedPath, screenshotAssetPath(sourceScreenshot)),
+          path.join(preparedPath, screenshotAssetPath(copiedScreenshot)),
+        );
+      }
+      await writeFile(
+        path.join(preparedPath, "entry.md"),
+        serializeEntryMarkdown(copiedDocument),
+        "utf8",
+      );
+      operations.push({
+        sourceEntryId,
+        finalEntryId,
+        preparedPath,
+        resolution: "copy",
+      });
+    }
+
+    return withDiaryWriteLock(store.dataRoot, async () => {
+      const currentIds = new Set((await store.listEntries()).map((item) => item.id));
+      const assumptionsChanged =
+        plan.conflicts.some((item) => !currentIds.has(item.entryId)) ||
+        plan.newEntryIds.some((id) => currentIds.has(id));
+      if (assumptionsChanged) {
+        throw new BundleError(
+          "conflict_changed",
+          "Diary conflicts changed after this import was reviewed.",
+        );
+      }
+
+      await rm(backupRoot, { recursive: true, force: true });
+      await mkdir(backupRoot, { recursive: true });
+      const applied: AppliedOperation[] = [];
+      try {
+        for (const operation of operations) {
+          const livePath = store.entryDirectory(operation.finalEntryId);
+          const backupPath = path.join(backupRoot, operation.finalEntryId);
+          const appliedOperation: AppliedOperation = {
+            ...operation,
+            livePath,
+            backupPath,
+            hadOriginal: await directoryExists(livePath),
+            installed: false,
+          };
+          applied.push(appliedOperation);
+          if (appliedOperation.hadOriginal) {
+            await rename(livePath, backupPath);
+          }
+          await rename(operation.preparedPath, livePath);
+          appliedOperation.installed = true;
+        }
+
+        for (const operation of operations) {
+          const loaded = await store.getEntry(operation.finalEntryId);
+          if (!loaded) throw new Error(`Imported entry failed read-back: ${operation.finalEntryId}.`);
+          for (const screenshot of await store.listScreenshotMetaByEntry(
+            operation.finalEntryId,
+          )) {
+            if (!(await store.readScreenshotFile(screenshot.id))) {
+              throw new Error(`Imported screenshot failed read-back: ${screenshot.id}.`);
+            }
+          }
+        }
+
+        plan.consumed = true;
+        await writeStoredPlan(planDir, plan);
+      } catch (error) {
+        for (const operation of [...applied].reverse()) {
+          if (operation.installed) {
+            await rm(operation.livePath, { recursive: true, force: true });
+          }
+          if (
+            operation.hadOriginal &&
+            (await directoryExists(operation.backupPath))
+          ) {
+            await rename(operation.backupPath, operation.livePath);
+          }
+        }
+        if (applied.length === 0 && error instanceof BundleError) throw error;
+        throw new BundleError(
+          "transaction_failed",
+          `Import failed and was rolled back: ${(error as Error).message}`,
+        );
+      }
+
+      await rm(backupRoot, { recursive: true, force: true }).catch(() => undefined);
+      await rm(preparedRoot, { recursive: true, force: true }).catch(() => undefined);
+      return {
+        imported: operations.filter((item) => item.resolution === "new").length,
+        replaced: operations.filter((item) => item.resolution === "replace").length,
+        kept: plan.conflicts.filter(
+          (item) => request.resolutions[item.entryId] === "keep",
+        ).length,
+        copied: operations.filter((item) => item.resolution === "copy").length,
+      };
+    });
   }
 
   return { exportBundle, analyzeImport, applyImport };

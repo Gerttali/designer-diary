@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -175,4 +175,137 @@ test("stages only validated bundle files beneath the generated plan token", asyn
     "utf8",
   );
   expect(staged).toContain("id: entry-1");
+});
+
+test("applies new entries and consumes the import plan", async () => {
+  const source = await tempStore();
+  await source.saveEntry(entry());
+  await source.saveScreenshot(screenshot());
+  const bundle = await createDiaryBundleService(source).exportBundle();
+  const target = await tempStore();
+  const service = createDiaryBundleService(target, {
+    createToken: () => "apply-new",
+  });
+  const analysis = await service.analyzeImport(bundle);
+
+  await expect(
+    service.applyImport({ planToken: analysis.planToken, resolutions: {} }),
+  ).resolves.toEqual({
+    imported: 1,
+    replaced: 0,
+    kept: 0,
+    copied: 0,
+  });
+  expect((await target.getEntry("entry-1"))?.solving).toBe(entry().solving);
+  expect((await target.readScreenshotFile("screenshot-1"))?.buffer.toString()).toBe(
+    "image",
+  );
+
+  await expect(
+    service.applyImport({ planToken: analysis.planToken, resolutions: {} }),
+  ).rejects.toThrow(/already been used/i);
+});
+
+test("applies replace and keep choices independently", async () => {
+  const source = await tempStore();
+  await source.saveEntry(entry({ id: "replace-me", solving: "Imported replacement" }));
+  await source.saveEntry(entry({ id: "keep-me", solving: "Imported but skipped" }));
+  const bundle = await createDiaryBundleService(source).exportBundle();
+  const target = await tempStore();
+  await target.saveEntry(entry({ id: "replace-me", solving: "Old replacement" }));
+  await target.saveEntry(entry({ id: "keep-me", solving: "Keep this local text" }));
+  const service = createDiaryBundleService(target, {
+    createToken: () => "mixed-conflicts",
+  });
+  const analysis = await service.analyzeImport(bundle);
+
+  const result = await service.applyImport({
+    planToken: analysis.planToken,
+    resolutions: { "replace-me": "replace", "keep-me": "keep" },
+  });
+
+  expect(result).toEqual({ imported: 0, replaced: 1, kept: 1, copied: 0 });
+  expect((await target.getEntry("replace-me"))?.solving).toBe(
+    "Imported replacement",
+  );
+  expect((await target.getEntry("keep-me"))?.solving).toBe(
+    "Keep this local text",
+  );
+});
+
+test("imports a conflict as a copy with rewritten entry and screenshot IDs", async () => {
+  const source = await tempStore();
+  await source.saveEntry(entry({ solving: "Imported copy text" }));
+  await source.saveScreenshot(screenshot());
+  const bundle = await createDiaryBundleService(source).exportBundle();
+  const target = await tempStore();
+  await target.saveEntry(entry({ solving: "Existing text" }));
+  await target.saveScreenshot(screenshot({ id: "existing-shot" }));
+  const ids = ["entry-copy", "existing-shot", "screenshot-copy"];
+  const service = createDiaryBundleService(target, {
+    createToken: () => "copy-conflict",
+    createId: () => ids.shift()!,
+  });
+  const analysis = await service.analyzeImport(bundle);
+
+  await service.applyImport({
+    planToken: analysis.planToken,
+    resolutions: { "entry-1": "copy" },
+  });
+
+  expect((await target.getEntry("entry-1"))?.solving).toBe("Existing text");
+  expect((await target.getEntry("entry-copy"))?.solving).toBe("Imported copy text");
+  expect(await target.listScreenshotMetaByEntry("entry-copy")).toMatchObject([
+    { id: "screenshot-copy", entryId: "entry-copy" },
+  ]);
+  expect(
+    (await target.readScreenshotFile("screenshot-copy"))?.buffer.toString(),
+  ).toBe("image");
+});
+
+test("rejects missing conflict choices and changed conflict assumptions", async () => {
+  const source = await tempStore();
+  await source.saveEntry(entry());
+  const bundle = await createDiaryBundleService(source).exportBundle();
+  const target = await tempStore();
+  await target.saveEntry(entry({ solving: "Existing" }));
+  const service = createDiaryBundleService(target, {
+    createToken: () => "changed-conflict",
+  });
+  const analysis = await service.analyzeImport(bundle);
+
+  await expect(
+    service.applyImport({ planToken: analysis.planToken, resolutions: {} }),
+  ).rejects.toThrow(/resolution is required/i);
+
+  await target.removeEntry("entry-1");
+  await expect(
+    service.applyImport({
+      planToken: analysis.planToken,
+      resolutions: { "entry-1": "replace" },
+    }),
+  ).rejects.toThrow(/conflicts changed/i);
+});
+
+test("rolls back newly installed entries when a later swap fails", async () => {
+  const source = await tempStore();
+  await source.saveEntry(entry({ id: "first" }));
+  await source.saveEntry(entry({ id: "second" }));
+  const bundle = await createDiaryBundleService(source).exportBundle();
+  const target = await tempStore();
+  let renameCalls = 0;
+  const service = createDiaryBundleService(target, {
+    createToken: () => "rollback-plan",
+    rename: async (from, to) => {
+      renameCalls += 1;
+      if (renameCalls === 2) throw new Error("injected swap failure");
+      await rename(from, to);
+    },
+  });
+  const analysis = await service.analyzeImport(bundle);
+
+  await expect(
+    service.applyImport({ planToken: analysis.planToken, resolutions: {} }),
+  ).rejects.toThrow(/rolled back/i);
+  expect(await target.listEntries()).toEqual([]);
 });
